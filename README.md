@@ -17,6 +17,7 @@ Top-down 3D stealth action in Godot 4.8. Double-click `Play.cmd` to play, or imp
 | `scripts/vision.gd` | Darkens whatever the player's character can't see |
 | `scripts/level_view.gd`, `decor.gd`, `flora.gd` | Builds the 3D floor, the wall finishes and pictures, and the fractal plants |
 | `scripts/models.gd`, `wardrobe.gd` | Loads people and guns. Clothes, skin and hair colours are in the wardrobe |
+| `scripts/props.gd` | Loads the furniture and worn accessories made in Blender. Every furniture colour and finish is in its table |
 | `scripts/hair.gd` | Strand hair. Long styles are simulated on the graphics card by `shaders/hair_sim.glsl` |
 | `scripts/hud.gd`, `status.gd`, `light_meter.gd`, `radar.gd`, `overlay.gd` | Menus and upgrade cards, weapons and ammo, the light meter, radar, crosshair and prompts |
 | `scripts/lighting.gd`, `light_panel.gd` | Every lighting setting with its range and default, and the F1 window that adjusts them |
@@ -32,10 +33,21 @@ Top-down 3D stealth action in Godot 4.8. Double-click `Play.cmd` to play, or imp
 | `tools/Human.cs` | Shapes the body, fits the clothes, poses it for the game |
 | `tools/Groom.cs` | Grows hair, beards and eyebrows |
 | `tools/Tailor.cs` | Long tie, armoured coat, ballistic vest |
-| `tools/Sculpt.cs` | Guns: Beretta 92, 1911, TEC-9 and the guards' weapons |
+| `tools/Sculpt.cs` | The player's guns, the bat, the bull mask and gun attachments |
 | `tools/human` | Source bodies, clothes and skins from MakeHuman |
 
 `tools/make_icons.gd` redraws the menu portraits and weapon pictures in `ui/` from the models: `godot --path . --script tools/make_icons.gd`.
+
+`tools/make_props.ps1` rebuilds everything modelled in [Blender](https://www.blender.org/) (5.3 or later): furniture, doors, the guards' guns and what people wear over their clothes. Add `-blend` to also save `.blend` files to look round in Blender. Run it again after `make_models.ps1` changes someone's shape, so their accessories still fit.
+
+| File | What it holds |
+| --- | --- |
+| `tools/blender/furniture.py` | Every desk, chair, sofa, machine and piece of clutter |
+| `tools/blender/guns.py` | The guards' pistol, submachine gun and shotgun |
+| `tools/blender/trinkets.py` | Badges, scarves, chains, back patches and other details for each character |
+| `tools/blender/kit.py` | The modelling tools they share, baked shading, and export |
+
+The `.blend` files are for looking at. Changes made in them are not read back into the game.
 
 `tools/make_audio.ps1` rebuilds music and effects. Edit the note patterns there, or add `-fx` for effects only. Loudness and equaliser settings are in `tools/Synth.cs`. `tools/check_audio.ps1` measures every sound and the music in each state.
 

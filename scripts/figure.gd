@@ -160,6 +160,14 @@ func _init(k := "player", seed_value := 0) -> void:
 	var mats := Wardrobe.dress(model, d)
 	for i in d.slots.size():
 		body.set_surface_override_material(i, mats[i])
+	if Props.worn(model):
+		var extra := MeshInstance3D.new()       # flowers, badges, keys: see tools/blender/trinkets.py
+		extra.mesh = Props.worn(model)
+		skel.add_child(extra)
+		extra.skin = body.skin
+		extra.skeleton = NodePath("..")
+		extra.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		extra.custom_aabb = body.custom_aabb
 	has_tie = Wardrobe.LOOKS[model].get("tie", false)
 	hair = Hair.new(model, _hair_look())
 	add_child(hair)

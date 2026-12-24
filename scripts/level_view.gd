@@ -9,6 +9,8 @@ var door_nodes: Array[Array] = []
 var panes := {}                   # Vector2i -> Array[Node3D]
 var windows := {}                 # outer window cell -> pane node
 var plants := {}                  # "kind:variant" -> Array[Transform3D]
+var pieces := {}                  # "prop|room" -> Array of [Transform3D, colour id], see props.gd
+var room := 0                     # the room being furnished
 const THIN := 0.28                # drywall thickness
 var led: StandardMaterial3D
 var pad_mat: StandardMaterial3D
@@ -76,6 +78,14 @@ func _cyl(key: String, at: Vector3, r: float, h: float) -> void:
 	batches[key].append(Transform3D(Basis.from_scale(Vector3(r * 2, h, r * 2)), at))
 
 
+## Place a piece of Blender furniture, facing +X before it is turned by `ry`. `colour` fills its "any" finish.
+func _prop(name: String, at: Vector3, ry := 0.0, colour := "", size := Vector3.ONE) -> void:
+	var key := "%s|%d" % [name, room]
+	if not pieces.has(key):
+		pieces[key] = []
+	pieces[key].append([Transform3D(Basis(Vector3.UP, ry) * Basis.from_scale(size), at), Props.id(colour) if colour != "" else 0])
+
+
 func _flush() -> void:
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.5
@@ -122,6 +132,23 @@ func _flush() -> void:
 		n.multimesh = mm
 		add_child(n)
 	plants.clear()
+	# One batch per kind of furniture per room, so rooms out of view or out of a lamp's reach are skipped.
+	for key: String in pieces:
+		var name := key.get_slice("|", 0)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = Props.mesh(name)
+		mm.instance_count = pieces[key].size()
+		for i in mm.instance_count:
+			mm.set_instance_transform(i, pieces[key][i][0])
+			mm.set_instance_custom_data(i, Color(pieces[key][i][1], 0, 0, 0))
+		var n := MultiMeshInstance3D.new()
+		n.multimesh = mm
+		if name.begins_with("notes"):
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(n)
+	pieces.clear()
 
 
 # --------------------------------------------------------------- structure
@@ -373,20 +400,11 @@ func _doors() -> void:
 			for s: float in [-1.0, 1.0]:
 				var hinge := Node3D.new()
 				hinge.position = Vector3(d.pos.x, 0, d.pos.y) + (Vector3(s * 0.75, 0, 0) if d.axis == 0 else Vector3(0, 0, s * 0.75))
-				var m := BoxMesh.new()
-				m.size = Vector3(0.74, 2.1, 0.07) if d.axis == 0 else Vector3(0.07, 2.1, 0.74)
 				var n := MeshInstance3D.new()
-				n.mesh = m
-				n.material_override = Models.surface(4, Color("7a4526"), 0.35, 0.0, true)
-				n.position = Vector3(-s * 0.37, 1.05, 0) if d.axis == 0 else Vector3(0, 1.05, -s * 0.37)
+				n.mesh = Props.mesh("door")
+				n.rotation.y = (0.0 if s < 0.0 else PI) if d.axis == 0 else s * PI * 0.5
 				n.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 				hinge.add_child(n)
-				var knob := MeshInstance3D.new()
-				knob.mesh = BoxMesh.new()
-				knob.mesh.size = Vector3(0.12, 0.03, 0.17) if d.axis == 0 else Vector3(0.17, 0.03, 0.12)
-				knob.material_override = Models.plain(Color("b9a06a"), 0.25, 0.9)
-				knob.position = Vector3(-s * 0.64, 1.02, 0) if d.axis == 0 else Vector3(0, 1.02, -s * 0.64)
-				hinge.add_child(knob)
 				add_child(hinge)
 				leaves.append(hinge)
 		door_nodes.append(leaves)
@@ -450,21 +468,56 @@ func _city() -> void:
 
 # --------------------------------------------------------------- furniture
 
-func _chair(p: Vector3, ry: float, key := "dark") -> void:
-	var b := Basis(Vector3.UP, ry)
-	_box(key, p + Vector3(0, 0.46, 0), Vector3(0.46, 0.08, 0.46), ry)
-	_box(key, p + b * Vector3(-0.23, 0.76, 0), Vector3(0.07, 0.55, 0.44), ry)
-	_cyl("steel", p + Vector3(0, 0.22, 0), 0.035, 0.42)
-	_box("frame", p + Vector3(0, 0.04, 0), Vector3(0.5, 0.04, 0.07), ry)
-	_box("frame", p + Vector3(0, 0.04, 0), Vector3(0.07, 0.04, 0.5), ry)
+func _pick(odds: Dictionary) -> String:
+	var k := rng.randf()
+	for name: String in odds:
+		k -= odds[name]
+		if k < 0.0:
+			return name
+	return odds.keys()[0]
 
 
-func _monitor(p: Vector3, ry: float) -> void:
-	var b := Basis(Vector3.UP, ry)
-	_box("dark", p + Vector3(0, 0.3, 0), Vector3(0.04, 0.34, 0.56), ry)
-	_box("screen" if rng.randf() < 0.45 else "frame", p + b * Vector3(0.025, 0.3, 0), Vector3(0.01, 0.3, 0.52), ry)
-	_box("frame", p + Vector3(0, 0.07, 0), Vector3(0.12, 0.14, 0.1), ry)
-	_box("dark", p + b * Vector3(0.3, 0.015, 0), Vector3(0.15, 0.025, 0.42), ry)
+## Four desks, each kept by a different sort of person.
+func _pod(c: Vector3) -> void:
+	_prop("pod", c, 0.0 if rng.randf() < 0.5 else PI)
+	for x: float in [-1.0, 1.0]:
+		for z: float in [-1.0, 1.0]:
+			var at := c + Vector3(x * 0.5, 0.746, z * 0.5)
+			var ry := 0.0 if x > 0 else PI
+			var who := _pick({"clutter_tidy": 0.24, "clutter_hoard": 0.24, "clutter_family": 0.24, "clutter_trader": 0.20, "clutter_fired": 0.08})
+			_prop(who, at, ry)
+			if who == "clutter_fired":
+				_prop("chair_task", c + Vector3(x * 1.28, 0, z * 0.5), rng.randf() * TAU)
+				continue
+			_prop(_pick({"monitor": 0.50, "monitor_two": 0.30, "monitor_old": 0.20}) if who != "clutter_trader" else "monitor_two", at - Vector3(x * 0.25, 0, 0), ry)
+			_prop(_pick({"chair_task": 0.70, "chair_taped": 0.14, "chair_jacket": 0.16}), c + Vector3(x * 1.2, 0, z * (0.5 + rng.randf_range(-0.12, 0.12))), (PI if x > 0 else 0.0) + rng.randf_range(-0.7, 0.7))
+
+
+## A boardroom table laid from half-metre lengths, with a place at it for every chair.
+func _table(c: Vector3, s: Vector2) -> void:
+	var long_x := s.x >= s.y
+	var turn := Basis(Vector3.UP, 0.0 if long_x else PI / 2)
+	var ry := 0.0 if long_x else PI / 2
+	var length := maxf(s.x, s.y)
+	var wide := Vector3(1, 1, minf(s.x, s.y) / 1.5)
+	_prop("table_end", c + turn * Vector3(length * 0.5 - 0.25, 0, 0), ry, "", wide)
+	_prop("table_end", c - turn * Vector3(length * 0.5 - 0.25, 0, 0), ry + PI, "", wide)
+	for i in roundi(length / 0.5) - 2:
+		_prop("table_mid", c + turn * Vector3(-length * 0.5 + 0.75 + i * 0.5, 0, 0), ry, "", wide)
+	var legs := maxi(1, roundi(length / 1.7))
+	for i in legs:
+		_prop("table_leg", c + turn * Vector3(((i + 0.5) / legs - 0.5) * length, 0, 0), ry, "", wide)
+	if length > 2.2:
+		_prop("table_kit", c + Vector3(0, 0.779, 0), ry)
+	var n := int(length / 0.9)
+	for i in n:
+		var k := ((i + 0.5) / n - 0.5) * length
+		for q: float in [-1.0, 1.0]:
+			var side := ry - PI / 2 * q
+			var out := turn * Vector3(0, 0, q)
+			_prop("chair_meet", c + turn * Vector3(k, 0, 0) + out * (minf(s.x, s.y) * 0.5 + 0.3), side + PI + rng.randf_range(-0.25, 0.25))
+			if rng.randf() < 0.75:
+				_prop(_pick({"notes_a": 0.45, "notes_b": 0.30, "notes_c": 0.25}), c + turn * Vector3(k, 0.779, 0) + out * (minf(s.x, s.y) * 0.5 - 0.24), side + rng.randf_range(-0.12, 0.12))
 
 
 func _furniture(f: Dictionary) -> void:
@@ -475,109 +528,49 @@ func _furniture(f: Dictionary) -> void:
 	var long_x := s.x >= s.y
 	# Yaw that turns "against the wall" furniture to face into the room.
 	var yaw: float = [-PI / 2, PI, PI / 2, 0.0][f.face]
+	room = f.area
+	var where: String = level.areas[f.area].kind
 	match f.kind:
 		"pod":
-			_box("grey", c + Vector3(0, 0.6, 0), Vector3(0.05, 1.2, 2.0))
-			_box("grey", c + Vector3(0, 0.6, 0), Vector3(2.0, 1.2, 0.05))
-			for x: float in [-1.0, 1.0]:
-				for z: float in [-1.0, 1.0]:
-					_box("pale", c + Vector3(x * 0.5, 0.74, z * 0.5), Vector3(0.94, 0.05, 0.94))
-					_box("dark", c + Vector3(x * 0.92, 0.36, z * 0.85), Vector3(0.1, 0.72, 0.25))
-					_monitor(c + Vector3(x * 0.25, 0.765, z * 0.5), 0.0 if x > 0 else PI)
-					_chair(c + Vector3(x * 1.2, 0, z * (0.5 + rng.randf_range(-0.12, 0.12))), (PI if x > 0 else 0.0) + rng.randf_range(-0.7, 0.7))
-					if rng.randf() < 0.6:
-						_box("paper", c + Vector3(x * 0.7, 0.775, z * 0.82), Vector3(0.21, 0.015, 0.3), rng.randf_range(-0.5, 0.5))
+			_pod(c)
 		"desk":
-			_box("wood", c + Vector3(0, 0.75, 0), Vector3(s.x, 0.07, s.y))
-			_box("wood", c + Vector3(0, 0.38, 0), Vector3(s.x - 0.5, 0.7, 0.05) if long_x else Vector3(0.05, 0.7, s.y - 0.5))
-			for k: float in [-1.0, 1.0]:
-				_box("dark", c + (Vector3(k * (s.x * 0.5 - 0.25), 0.36, 0) if long_x else Vector3(0, 0.36, k * (s.y * 0.5 - 0.25))), Vector3(0.45, 0.72, 0.85) if long_x else Vector3(0.85, 0.72, 0.45))
+			var boss := where == "boss"
 			var ry := PI / 2 if long_x else PI
-			_monitor(c + Vector3(0, 0.785, 0), ry)
-			_chair(c + Basis(Vector3.UP, ry) * Vector3(0.85, 0, 0), ry + PI, "leather")
-			var side := Vector3(s.x * 0.36, 0.8, 0) if long_x else Vector3(0, 0.8, s.y * 0.36)
-			_cyl("steel", c + side, 0.09, 0.03)
-			_ball("amber", c + side + Vector3(0, 0.28, 0), Vector3(0.2, 0.14, 0.2))
-			_box("paper", c - side + Vector3(0, 1.59, 0), Vector3(0.22, 0.02, 0.3), 0.3)
+			var b := Basis(Vector3.UP, ry)
+			_prop("desk_boss" if boss else "desk_office", c, ry)
+			_prop("laptop" if boss else "monitor", c + b * (Vector3(0.05, 0.787, 0) if boss else Vector3(-0.12, 0.783, 0)), ry)
+			_prop("chair_exec", c + b * Vector3(0.85, 0, 0), ry + PI + rng.randf_range(-0.3, 0.3))
 		"table":
-			_box("wood", c + Vector3(0, 0.74, 0), Vector3(s.x, 0.07, s.y))
-			_box("dark", c + Vector3(0, 0.36, 0), Vector3(s.x * 0.6, 0.7, s.y * 0.4))
-			var n := int((s.x if long_x else s.y) / 0.9)
-			for i in n:
-				var k := (i + 0.5) / n - 0.5
-				for q: float in [-1.0, 1.0]:
-					if long_x:
-						_chair(c + Vector3(k * s.x, 0, q * (s.y * 0.5 + 0.3)), PI / 2 * q + rng.randf_range(-0.25, 0.25), "leather")
-					else:
-						_chair(c + Vector3(q * (s.x * 0.5 + 0.3), 0, k * s.y), (PI if q > 0 else 0.0) + rng.randf_range(-0.25, 0.25), "leather")
-				_box("paper", c + (Vector3(k * s.x, 0.785, 0.3) if long_x else Vector3(0.3, 0.785, k * s.y)), Vector3(0.21, 0.01, 0.29), rng.randf_range(-0.3, 0.3))
+			_table(c, s)
 		"round":
-			_cyl("white", c + Vector3(0, 0.74, 0), 0.5, 0.05)
-			_cyl("steel", c + Vector3(0, 0.37, 0), 0.05, 0.74)
+			_prop("round_lunch" if rng.randf() < 0.4 else "round", c, rng.randf() * TAU)
 			for i in 3:
 				var a := i * TAU / 3 + rng.randf()
-				_chair(c + Vector3(cos(a), 0, sin(a)) * 0.78, -a + PI, "grey")
+				_prop("chair_cafe", c + Vector3(cos(a), 0, sin(a)) * 0.78, -a + PI, ["teal", "mustard", "red", "cream", "plum"][rng.randi() % 5])
 		"sofa":
-			var q := yaw
-			var b := Basis(Vector3.UP, q)
-			_box("leather", c + Vector3(0, 0.22, 0), Vector3(0.95, 0.38, 1.95), q)
-			_box("leather", c + b * Vector3(-0.38, 0.55, 0), Vector3(0.2, 0.55, 1.95), q)
-			for k: float in [-1.0, 1.0]:
-				_box("leather", c + b * Vector3(0.0, 0.45, k * 0.88), Vector3(0.95, 0.4, 0.18), q)
-				_box("leather", c + b * Vector3(0.08, 0.45, k * 0.4), Vector3(0.7, 0.12, 0.76), q)
+			_prop({"lounge": "sofa_shell", "lift": "sofa_lobby"}.get(where, "sofa_club"), c, yaw)
 		"bookshelf":
-			_box("wood", c + Vector3(0, 1.0, 0), Vector3(s.x, 2.0, s.y))
-			var b := Basis(Vector3.UP, yaw)
-			var length := maxf(s.x, s.y)
-			for row in 4:
-				var z := -length * 0.5 + 0.1
-				while z < length * 0.5 - 0.15:
-					var w := rng.randf_range(0.05, 0.16)
-					var h := rng.randf_range(0.24, 0.36)
-					if rng.randf() < 0.85:
-						_box(["book1", "book2", "book3", "paper"][rng.randi() % 4], c + b * Vector3(0.24, 0.2 + row * 0.47 + h * 0.5, z + w * 0.5), Vector3(0.08, h, w * 0.9), yaw)
-					z += w
-		"cabinet":
-			_box("steel", c + Vector3(0, 0.95, 0), Vector3(s.x - 0.04, 1.9, s.y - 0.04))
-		"credenza", "bar", "counter":
-			_box("wood" if f.kind != "counter" else "white", c + Vector3(0, 0.45, 0), Vector3(s.x, 0.9, s.y))
-			_box("dark", c + Vector3(0, 0.92, 0), Vector3(s.x + 0.04, 0.05, s.y + 0.04))
-			if f.kind != "credenza":
-				for i in 7:
-					var p := Vector3(rng.randf_range(-0.42, 0.42) * s.x, 1.05, rng.randf_range(-0.3, 0.3) * s.y)
-					_cyl("amber" if f.kind == "bar" and i % 2 == 0 else "steel", c + p, 0.035, 0.24)
+			_prop("books_law" if where == "boss" else "books_mess", c, yaw)
+		"bar":
+			_prop("bar_long" if maxf(s.x, s.y) > 2.5 else "bar_short", c, yaw)
+		"cabinet", "credenza", "counter":
+			_prop(f.kind, c, yaw)
 		"plant":
-			_cyl("pot", c + Vector3(0, 0.22, 0), 0.19, 0.44)
-			_cyl("soil", c + Vector3(0, 0.435, 0), 0.17, 0.02)
+			_prop(["pot_flute", "pot_legs", "pot_square"][rng.randi() % 3], c, rng.randi() % 4 * PI / 2)
 			var key := "%s:%d" % [Flora.KINDS[rng.randi() % 3], rng.randi() % 3]
 			if not plants.has(key):
 				plants[key] = []
 			plants[key].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.95, 1.2)) , c - Vector3(0, 0.04, 0)))
 		"copier":
-			_box("white", c + Vector3(0, 0.5, 0), Vector3(0.85, 1.0, 0.8))
-			_box("dark", c + Vector3(0, 1.02, 0), Vector3(0.8, 0.05, 0.7))
-			_box("ledg", c + Vector3(0.3, 1.06, 0.25), Vector3(0.1, 0.02, 0.05))
+			_prop("copier_jam" if rng.randf() < 0.35 else "copier", c, yaw)
 		"vending":
-			var b := Basis(Vector3.UP, yaw)
-			_box("dark", c + Vector3(0, 0.95, 0), Vector3(0.9, 1.9, 0.9))
-			_box("vend", c + b * Vector3(0.46, 1.1, -0.08), Vector3(0.02, 1.3, 0.6), yaw)
+			_prop("vend_cola" if rng.randf() < 0.45 else "vend_snack", c, yaw)
 		"rack":
-			_box("dark", c + Vector3(0, 1.05, 0), Vector3(s.x, 2.1, s.y - 0.04))
-			for q: float in [-1.0, 1.0]:
-				for i in 14:
-					_box("ledb" if rng.randf() < 0.7 else "ledg", c + Vector3(q * (s.x * 0.5 + 0.01), rng.randf_range(0.2, 1.95), rng.randf_range(-0.45, 0.45) * s.y), Vector3(0.02, 0.025, 0.07))
+			_prop("rack_b" if rng.randf() < 0.2 else "rack_a", c)
 		"shelf":
-			for h: float in [0.1, 0.75, 1.4, 1.95]:
-				_box("steel", c + Vector3(0, h, 0), Vector3(s.x, 0.04, s.y))
-				if h < 1.9:
-					for i in 3:
-						_box("box", c + Vector3(rng.randf_range(-0.12, 0.12), h + 0.24, (i - 1) * 0.47), Vector3(rng.randf_range(0.5, 0.8), rng.randf_range(0.3, 0.45), 0.4), rng.randf_range(-0.1, 0.1))
-			for x: float in [-1.0, 1.0]:
-				for z: float in [-1.0, 1.0]:
-					_box("frame", c + Vector3(x * (s.x * 0.5 - 0.03), 1.0, z * (s.y * 0.5 - 0.03)), Vector3(0.05, 2.0, 0.05))
+			_prop(["shelf_a", "shelf_b", "shelf_c"][rng.randi() % 3], c, PI * (rng.randi() % 2))
 		"crate":
-			_box("box", c + Vector3(0, 0.35, 0), Vector3(0.8, 0.7, 0.8), rng.randf_range(-0.2, 0.2))
-			_box("box", c + Vector3(0.05, 0.88, 0), Vector3(0.5, 0.36, 0.5), rng.randf_range(-0.6, 0.6))
+			_prop("crate_trolley" if rng.randf() < 0.35 else "crate_move", c, rng.randi() % 4 * PI / 2 + rng.randf_range(-0.2, 0.2))
 
 
 # ----------------------------------------------------------------- runtime

@@ -43,29 +43,6 @@ public static class Sculpt {
     static double Cyl(V p, double x0, double x1, double y, double r) { double a = Math.Sqrt((p.y - y) * (p.y - y) + p.z * p.z) - r; return Math.Max(a, Math.Max(x0 - p.x, p.x - x1)); }
     static Part Gun(int mat, V lo, V hi, double cell, Func<V, double> f) { Part q = new Part(); q.Mat = mat; q.Lo = lo; q.Hi = hi; q.Cell = cell; q.F = f; q.Rigid = 0; return q; }
 
-    static List<Part> Pistol(bool can) {
-        List<Part> g = new List<Part>();
-        g.Add(Gun(0, new V(-.07, .02, -.03), new V(.2, .1, .03), .0021, delegate (V p) {
-            double d = Box(p, new V(.06, .062, 0), .098, .0165, .0135, .004);
-            for (int i = 0; i < 6; i++) d = Math.Max(d, -Box(new V(p.x, p.y, Math.Abs(p.z)), new V(-.028 + i * .0075, .062, .0145), .0018, .013, .002, .0005));
-            d = Math.Max(d, -Box(p, new V(.066, .074, .012), .02, .007, .008, .001));
-            d = Math.Min(d, Box(p, new V(.148, .081, 0), .004, .004, .002, .001)); d = Math.Min(d, Math.Max(Box(p, new V(-.028, .081, 0), .005, .004, .008, .001), -Box(p, new V(-.028, .086, 0), .01, .005, .002, .0005)));
-            return U(d, Cyl(p, .15, .172, .062, .0085), .002);
-        }));
-        g.Add(Gun(1, new V(-.08, -.09, -.03), new V(.15, .06, .03), .0023, delegate (V p) {
-            V q = RotZ(p, new V(0, .03, 0), -.3); double grip = Box(q, new V(-.002, -.028, 0), .024, .058, .0145, .009);
-            grip += .0007 * Math.Sin(q.x * 900) * Math.Sin(q.y * 900);
-            double d = U(grip, Box(p, new V(.05, .038, 0), .088, .0095, .012, .003), .008);
-            double tg = Math.Max(Box(p, new V(.052, .014, 0), .03, .021, .006, .012), -Box(p, new V(.052, .015, 0), .024, .0155, .02, .01)); d = Math.Min(d, tg);
-            d = Math.Min(d, Cap(p, new V(.046, .028, 0), new V(.05, .008, 0), .0035, .003));
-            return Math.Min(d, Box(q, new V(-.002, -.09, 0), .026, .005, .0155, .003));
-        }));
-        if (can) g.Add(Gun(0, new V(.16, .03, -.03), new V(.4, .1, .03), .0023, delegate (V p) {
-            double d = Cyl(p, .172, .375, .062, .0175); for (int i = 0; i < 5; i++) d = Math.Max(d, -Math.Max(Math.Abs(p.x - .186 - i * .008) - .0016, .0162 - Math.Sqrt((p.y - .062) * (p.y - .062) + p.z * p.z)));
-            return Math.Max(d, -Cyl(p, .36, .4, .062, .006));
-        }));
-        return g;
-    }
     static double CylR(V p, double x0, double x1, double y, double r, double e) { // rounded ends
         double a = Math.Sqrt((p.y - y) * (p.y - y) + p.z * p.z) - r + e, b = Math.Abs(p.x - (x0 + x1) / 2) - (x1 - x0) / 2 + e;
         return Math.Sqrt(Math.Max(a, 0) * Math.Max(a, 0) + Math.Max(b, 0) * Math.Max(b, 0)) + Math.Min(Math.Max(a, b), 0) - e;
@@ -310,37 +287,6 @@ public static class Sculpt {
         return Gun(5, P(rear.x - .003, rear.y - .003, -rear.z - .003), P(front.x + .003, front.y + .003, rear.z + .003), .0009, delegate (V p) { return Math.Min((Mir(p) - rear).Len(), (p - front).Len()) - .0016; });
     }
 
-    static List<Part> Smg() {
-        List<Part> g = new List<Part>();
-        g.Add(Gun(0, new V(-.14, .01, -.04), new V(.36, .13, .04), .0031, delegate (V p) {
-            double d = Box(p, new V(.06, .062, 0), .15, .026, .018, .008); d = Math.Min(d, Cyl(p, .2, .33, .068, .009)); d = Math.Min(d, Cyl(p, .05, .27, .092, .008));
-            d = Math.Min(d, Cyl(p, .3, .325, .068, .014)); d = Math.Min(d, Math.Max(Box(p, new V(.285, .1, 0), .008, .02, .012, .008), -Box(p, new V(.285, .102, 0), .02, .012, .008, .006)));
-            return Math.Min(d, Box(p, new V(-.03, .098, 0), .014, .012, .01, .003));
-        }));
-        g.Add(Gun(1, new V(-.38, -.16, -.04), new V(.32, .11, .04), .0036, delegate (V p) {
-            V q = RotZ(p, new V(0, .03, 0), -.3); double d = Box(q, new V(0, -.03, 0), .022, .055, .014, .009);
-            d = Math.Min(d, Box(p, new V(.215, .058, 0), .065, .024, .023, .01));
-            V m = RotZ(p, new V(.1, .03, 0), .16); d = Math.Min(d, Box(m, new V(.1, -.05, 0), .018, .095, .011, .004));
-            d = Math.Min(d, Box(p, new V(.0, .03, 0), .08, .012, .015, .004));
-            d = Math.Min(d, Cap(p, new V(-.09, .07, 0), new V(-.3, .055, 0), .011, .011)); d = Math.Min(d, Box(p, new V(-.32, .03, 0), .012, .058, .014, .007));
-            return Math.Min(d, Math.Max(Box(p, new V(.05, .012, 0), .03, .02, .006, .012), -Box(p, new V(.05, .013, 0), .024, .015, .02, .01)));
-        }));
-        return g;
-    }
-    static List<Part> Shotgun() {
-        List<Part> g = new List<Part>();
-        g.Add(Gun(0, new V(-.12, .02, -.04), new V(.66, .11, .04), .0037, delegate (V p) {
-            double d = Box(p, new V(.03, .058, 0), .115, .029, .0185, .01); d = Math.Min(d, Cyl(p, .1, .62, .074, .0125)); d = Math.Min(d, Cyl(p, .1, .55, .045, .0135));
-            d = Math.Max(d, -Cyl(p, .58, .7, .074, .0088)); d = Math.Max(d, -Box(p, new V(.05, .066, .018), .036, .01, .008, .003));
-            d = Math.Min(d, (p - new V(.612, .09, 0)).Len() - .0045); return Math.Min(d, Box(p, new V(.5, .06, 0), .01, .03, .016, .004));
-        }));
-        g.Add(Gun(2, new V(-.46, -.1, -.05), new V(.46, .09, .05), .0042, delegate (V p) {
-            double d = U(Cap(p, new V(-.07, .045, 0), new V(-.15, .005, 0), .021, .019), Cap(new V(p.x, p.y, p.z * 1.5), new V(-.17, .0, 0), new V(-.4, -.025, 0), .026, .052), .05);
-            d = Math.Max(d, -.42 - p.x); double pump = Box(p, new V(.34, .045, 0), .08, .024, .024, .014); pump += .0016 * Math.Sin(p.x * 420); return Math.Min(d, pump);
-        }));
-        g.Add(Gun(1, new V(-.04, -.03, -.02), new V(.09, .05, .02), .0026, delegate (V p) { return Math.Min(Math.Max(Box(p, new V(.02, .012, 0), .034, .022, .006, .012), -Box(p, new V(.02, .013, 0), .028, .017, .02, .01)), Cap(p, new V(.015, .028, 0), new V(.018, .006, 0), .0035, .003)); }));
-        return g;
-    }
 
     // -------------------------------------------------- surface nets + output
     class Mesh { public List<V> P = new List<V>(), N = new List<V>(); public List<int> T = new List<int>(); public double[] W; } // W: 0.5 flat, above on outer edges, below in creases
@@ -402,7 +348,6 @@ public static class Sculpt {
         Save(Path.Combine(dir, "gun_bat.bin"), Bat()); Save(Path.Combine(dir, "gun_bat_far.bin"), Light(Bat())); Save(Path.Combine(dir, "mask_bull_far.bin"), Light(Bull())); Save(Path.Combine(dir, "att_nails.bin"), Nails()); Save(Path.Combine(dir, "mask_bull.bin"), Bull());
         Save(Path.Combine(dir, "att_sight.bin"), Sight()); Save(Path.Combine(dir, "att_laser.bin"), Laser()); Save(Path.Combine(dir, "att_mag.bin"), LongMag()); Save(Path.Combine(dir, "att_well.bin"), Well()); Save(Path.Combine(dir, "att_barrel.bin"), Comp()); Save(Path.Combine(dir, "att_trigger.bin"), Shoe());
         Save(Path.Combine(dir, "gun_beretta_far.bin"), Light(Beretta())); Save(Path.Combine(dir, "gun_1911_far.bin"), Light(Colt())); Save(Path.Combine(dir, "gun_tec9_far.bin"), Light(Tec()));
-        Save(Path.Combine(dir, "gun_beretta.bin"), Beretta()); Save(Path.Combine(dir, "gun_1911.bin"), Colt()); Save(Path.Combine(dir, "gun_tec9.bin"), Tec()); Save(Path.Combine(dir, "gun_guard.bin"), Pistol(false));
-        Save(Path.Combine(dir, "gun_elite.bin"), Smg()); Save(Path.Combine(dir, "gun_heavy.bin"), Shotgun());
+        Save(Path.Combine(dir, "gun_beretta.bin"), Beretta()); Save(Path.Combine(dir, "gun_1911.bin"), Colt()); Save(Path.Combine(dir, "gun_tec9.bin"), Tec());
     }
 }
