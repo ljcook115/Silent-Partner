@@ -1,0 +1,19 @@
+# Godot's cache, rebuilt when the project is opened
+.godot/
+.import/
+
+# Exports
+build/
+*.pck
+
+# Blender backups
+*.blend1
+*.blend2
+
+# Windows
+Thumbs.db
+desktop.ini
+
+# Python cache
+__pycache__/
+*.pyc

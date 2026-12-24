@@ -1,0 +1,128 @@
+extends SceneTree
+## Records what the game really puts out and checks the balance. Add --audio-driver Dummy to run it silently:
+##   godot --path . --headless --audio-driver Dummy --script tests/sound.gd
+## Loudness here is a plain average in dB, enough to compare one moment with another.
+
+var sound: Sound
+var tap := AudioEffectCapture.new()        # everything, after the limiter
+var music_tap := AudioEffectCapture.new()  # music after it has been pushed down
+var t := 0.0
+var step := -1
+var until := 0.0
+var got := {}
+var fails := 0
+var plan: Array = []
+
+
+func check(ok: bool, what: String) -> void:
+	print("PASS  " if ok else "FAIL  ", what)
+	fails += int(not ok)
+
+
+func _initialize() -> void:
+	sound = Sound.new()
+	root.add_child(sound)
+	root.add_child(Camera3D.new())       # positional sound needs a camera in the scene
+
+
+func _setup() -> void:
+	tap.buffer_length = 3.0
+	music_tap.buffer_length = 3.0
+	AudioServer.add_bus_effect(0, tap)
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Music"), music_tap)
+	sound.set_volume("Music", 0.8)
+	sound.set_volume("Fx", 0.9)
+	sound.start_track(0)
+	sound.hear(Vector2(30, 20))
+	# name, seconds to settle, seconds to record, what to do when recording starts
+	plan = [["calm", 3.0, 1.9, func() -> void: pass], ["tense", 2.5, 1.9, func() -> void: pass], ["combat", 2.5, 1.9, func() -> void: pass],
+		["combat+shot", 0.3, 0.25, func() -> void: sound.shot("beretta")], ["combat+foe", 1.2, 0.3, func() -> void: sound.at("gun", Vector2(35, 20), 4.0)],
+		["combat after", 0.6, 0.4, func() -> void: pass]]
+	for g: String in ["beretta", "1911", "tec9"]:
+		plan.append(["solo " + g, 1.0, 0.25, sound.shot.bind(g)])
+	for d: float in [2.0, 7.0, 14.0, 28.0]:
+		plan.append(["gun at %d m" % d, 1.0, 0.3, sound.at.bind("gun", Vector2(30 + d, 20), 4.0, 0.0)])
+	plan.append(["step", 0.8, 0.2, sound.at.bind("step1", Vector2(30, 20), 0.0, 0.0)])
+	plan.append(["quiet step", 0.8, 0.2, sound.at.bind("step1", Vector2(30, 20), -9.0, 0.0)])
+
+
+static func db(a: PackedVector2Array) -> float:
+	var s := 0.0
+	for v in a:
+		s += v.x * v.x + v.y * v.y
+	return 10.0 * log(s / maxf(1.0, a.size() * 2.0) + 1e-10) / log(10.0)
+
+
+static func peak(a: PackedVector2Array) -> float:
+	var m := 0.0
+	for v in a:
+		m = maxf(m, maxf(absf(v.x), absf(v.y)))
+	return 20.0 * log(m + 1e-9) / log(10.0)
+
+
+var recording := false
+
+
+func _process(dt: float) -> bool:
+	if step < 0:
+		_setup()
+		step = 0
+		until = plan[0][1]
+		sound.mode = "calm"
+	t += dt
+	if t < until:
+		return false
+	var p: Array = plan[step]
+	if not recording:
+		tap.clear_buffer()
+		music_tap.clear_buffer()
+		(p[3] as Callable).call()
+		recording = true
+		until = t + p[2]
+		return false
+	var a := tap.get_buffer(tap.get_frames_available())
+	var m := music_tap.get_buffer(music_tap.get_frames_available())
+	got[p[0]] = [db(a), peak(a), db(m)]
+	print("%-14s %6.1f dB  peak %5.1f dB  music alone %6.1f dB" % [p[0], got[p[0]][0], got[p[0]][1], got[p[0]][2]])
+	recording = false
+	step += 1
+	if step >= plan.size():
+		return _done()
+	until = t + plan[step][1]
+	var name_: String = plan[step][0]
+	if name_ in ["calm", "tense", "combat"]:
+		sound.mode = name_
+	if name_.begins_with("solo"):
+		sound.player.stop()
+	return false
+
+
+func _done() -> bool:
+	var top := -99.0
+	for k: String in got:
+		top = maxf(top, got[k][1])
+	check(top <= -0.9, "nothing goes over the ceiling (highest peak %.1f dB)" % top)
+	check(got.calm[0] < got.tense[0] and got.tense[0] < got.combat[0], "the music builds: %.1f, %.1f, %.1f dB" % [got.calm[0], got.tense[0], got.combat[0]])
+	var drop: float = got.combat[2] - got["combat+shot"][2]
+	check(drop > 3.0 and drop < 10.0, "a shot pushes the music down by %.1f dB" % drop)
+	check(absf(got["combat after"][2] - got.combat[2]) < 2.5, "and it comes straight back (%.1f dB off)" % (got["combat after"][2] - got.combat[2]))
+	for g: String in ["beretta", "1911", "tec9"]:
+		var over: float = got["solo " + g][0] - got["combat+shot"][2]
+		check(over > 4.0, "%s stands %.1f dB over combat music" % [g, over])
+	check(got["gun at 7 m"][0] > got["solo beretta"][0], "an unsilenced gun nearby is louder than yours (%.1f against %.1f dB)" % [got["gun at 7 m"][0], got["solo beretta"][0]])
+	check(absf(got["gun at 2 m"][0] - got["gun at 7 m"][0]) < 2.0, "close sounds don't jump in level")
+	check(got["gun at 14 m"][0] < got["gun at 7 m"][0] - 3.0 and got["gun at 28 m"][0] < got["gun at 14 m"][0] - 3.0, "distance fades: %.1f, %.1f, %.1f dB" % [got["gun at 7 m"][0], got["gun at 14 m"][0], got["gun at 28 m"][0]])
+	check(got.step[0] < got["solo beretta"][0] - 12.0, "footsteps sit well under a shot")
+	check(got["quiet step"][0] < got.step[0] - 6.0, "sneaking is quieter than walking by %.1f dB" % (got.step[0] - got["quiet step"][0]))
+	# What guards hear is a rule, not a volume.
+	var lv := Level.generate(4242, 1)
+	var s := Sim.new(lv, 1, {}, 3)
+	s.player.safe = 1.0
+	s._fire()
+	var r := 0.0
+	for e in s.events:
+		if e.t == "noise" and e.kind == "shot":
+			r = e.r
+	check(is_equal_approx(r, 6.0), "guards still hear a silenced shot from %.0f m, against 15 m for their own" % r)
+	print("sound RESULT: ", "ALL PASS" if fails == 0 else "%d FAILED" % fails)
+	return true

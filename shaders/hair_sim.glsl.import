@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://cxvddkmesynb4"
+path="res://.godot/imported/hair_sim.glsl-78c9fde1853a169438aefe01d88c9084.res"
+
+[deps]
+
+source_file="res://shaders/hair_sim.glsl"
+dest_files=["res://.godot/imported/hair_sim.glsl-78c9fde1853a169438aefe01d88c9084.res"]
+
+[params]
+

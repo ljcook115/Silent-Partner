@@ -1,0 +1,7 @@
+* text=auto
+*.bin binary
+*.hair binary
+*.png binary
+*.wav binary
+*.blend binary
+*.target text eol=lf
