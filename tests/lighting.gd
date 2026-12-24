@@ -34,6 +34,7 @@ func _initialize() -> void:
 	seed(7)
 	main = load("res://main.tscn").instantiate()
 	main.keep = false
+	main.calls = false
 	root.add_child(main)
 
 
@@ -271,6 +272,7 @@ func _controls() -> bool:
 	if step == 40:
 		panel.toggle()
 		panel.frame.visible = false
+		main.hud.visible = false       # it moves with the music, and only the lighting is being compared
 		var o := OmniLight3D.new()
 		check(is_equal_approx(o.shadow_bias, lit.base.lamp_bias), "the default contact gap matches the engine's (%.3f)" % o.shadow_bias)
 		o.free()

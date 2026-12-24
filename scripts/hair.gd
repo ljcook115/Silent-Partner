@@ -78,6 +78,10 @@ func _init(model: String, look: Dictionary) -> void:
 	data = fetch(model)
 	if data.is_empty():
 		return
+	if look.get("style", "") != "":
+		# The beard and brows belong to the person, the rest to the haircut.
+		data = data.duplicate()
+		data.parts = [fetch("%s@%s" % [model, look.style]).parts[0], data.parts[1]]
 	live = look.get("live", false)
 	stiff = look.get("stiff", 1.0)
 	for i in 2:
@@ -103,8 +107,8 @@ func _init(model: String, look: Dictionary) -> void:
 		m.set_shader_parameter("spread", look.get("spread", 0.0024) if i == 0 else 0.0013)
 		m.set_shader_parameter("frizz", look.get("frizz", 0.0011) if i == 0 else 0.0005)
 		m.set_shader_parameter("centre", data.centre)
-		m.set_shader_parameter("root_color", look.root)
-		m.set_shader_parameter("tip_color", look.tip)
+		m.set_shader_parameter("root_color", look.root if i == 0 else look.get("beard_root", look.root))
+		m.set_shader_parameter("tip_color", look.tip if i == 0 else look.get("beard_tip", look.tip))
 		m.set_shader_parameter("gloss", look.get("gloss", 1.0) * (1.0 if i == 0 else 0.5))
 		var n := MultiMeshInstance3D.new()
 		n.multimesh = mm

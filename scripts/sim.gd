@@ -40,6 +40,18 @@ const FINISHERS := {
 	"suplex": {"name": "Suplex", "len": 1.20, "hit": 0.62, "gap": 0.42, "power": 5.0, "part": "neck"},
 }
 
+## Takedowns on somebody who isn't fighting you. gap: metres between you. The choke is for creeping up, the snap for
+## arriving in a hurry, and the bar is what the Broker does with a bat.
+const SILENT := {
+	"snap": {"len": 0.84, "hit": 0.60, "gap": 0.36},
+	"choke": {"len": 1.30, "hit": 0.84, "gap": 0.27},
+	"bar": {"len": 1.20, "hit": 0.84, "gap": 0.36},
+}
+## Nobody can hurt you during a takedown or finisher, or for this long afterwards, and anyone shooting has to
+## find their aim again.
+const GRACE := 0.6
+const ROLL := 0.50                # seconds a dodge roll takes
+
 ## Between floors you take either an attachment for your own weapon or something about yourself.
 ## kind: gun, bat (only offered with that kind of weapon) or self
 const PERKS := {
@@ -121,6 +133,9 @@ class Player:
 	var combo_t := 0.0
 	var move := ""           # takedown or finisher under way
 	var hit_at := 0.0        # `lock` left when it lands
+	var pull_from := Vector2.ZERO  # where the other person stood and faced when you took hold of them
+	var pull_to := Vector2.ZERO
+	var pull_ang := 0.0
 	var slide_from := Vector2.ZERO
 	var slide_to := Vector2.ZERO
 	var use_t := 0.0         # how long E has been down with a gun and a body both in reach
@@ -434,6 +449,11 @@ func _update_player(dt: float, inp: Dictionary) -> void:
 		var gone := 1.0 - p.lock / p.lock_len
 		if p.move != "" and gone < 0.3:
 			p.pos = level.move_circle(p.slide_from.lerp(p.slide_to, smoothstep(0.0, 0.24, gone)), Vector2.ZERO, 0.3)
+		if p.victim and SILENT.has(p.move):
+			# Drawn in and, from the front, spun round.
+			var k := smoothstep(0.0, 0.18, gone)
+			p.victim.pos = level.move_circle(p.pull_from.lerp(p.pull_to, k), Vector2.ZERO, 0.24)
+			p.victim.ang = lerp_angle(p.pull_ang, p.ang, k)
 		if p.victim and p.lock < p.hit_at:
 			_land_takedown()
 		if p.lock <= 0.0:
@@ -480,15 +500,16 @@ func _update_player(dt: float, inp: Dictionary) -> void:
 	if inp.roll and p.roll_cd <= 0.0 and move.length() > 0.1 and not p.drag:
 		if _try_vault(move.normalized()):
 			return
-		p.roll = 0.42
+		p.roll = ROLL
 		p.roll_cd = 1.0
 		p.roll_dir = move.normalized()
-		p.safe = maxf(p.safe, 0.30)
+		p.safe = maxf(p.safe, 0.34)
 		events.append({"t": "roll", "pos": p.pos})
 		noise(p.pos, 3.5, "step")
 	if p.roll > 0.0:
 		p.roll -= dt
-		p.vel = p.roll_dir * 7.6
+		# Off the mark hard, slowing as the feet come back under you.
+		p.vel = p.roll_dir * lerpf(5.2, 8.4, smoothstep(0.0, 0.75, p.roll / ROLL))
 		# Diving through an office partition breaks it.
 		var c := level.cell_of(p.pos + p.roll_dir * 0.55)
 		if level.type[c.y * level.W + c.x] == Level.GLASS:
@@ -936,19 +957,22 @@ func _melee() -> void:
 	p.drag = null
 	p.reload = 0.0
 	p.ang = dir.angle()
-	p.move = "choke" if quiet else how
+	p.move = ("bar" if p.kind() == "bat" else "choke" if p.crouch else "snap") if quiet else how
 	p.victim = g
 	p.slide_from = p.pos
 	g.held = true
 	g.vel = Vector2.ZERO
 	g.fall = Vector2.ZERO
 	if quiet:
-		p.lock_len = 0.55 * quick
-		p.hit_at = p.lock_len * 0.45
-		p.slide_to = p.pos
-		g.pos = level.move_circle(p.pos, dir * 0.62, 0.3)
-		g.ang = p.ang
-		events.append({"t": "takedown", "pos": g.pos, "quiet": true, "id": g.id})
+		var m: Dictionary = SILENT[p.move]
+		p.lock_len = m.len * quick
+		p.hit_at = p.lock_len * (1.0 - m.hit)
+		p.pull_from = g.pos
+		p.pull_ang = g.ang
+		# Step in close, unless a wall is in the way.
+		p.slide_to = level.move_circle(p.pos, dir * maxf(0.0, p.pos.distance_to(g.pos) - 0.6), 0.3)
+		p.pull_to = p.slide_to + dir * m.gap
+		events.append({"t": "takedown", "pos": g.pos, "move": p.move, "id": g.id})
 	else:
 		var m: Dictionary = FINISHERS[how]
 		p.lock_len = m.len * quick
@@ -957,7 +981,7 @@ func _melee() -> void:
 		g.ang = p.ang if how == "suplex" else p.ang + PI
 		events.append({"t": "finisher", "pos": g.pos, "move": how, "id": g.id, "len": p.lock_len, "hit": m.hit})
 	p.lock = p.lock_len
-	p.safe = p.lock_len + 0.15
+	p.safe = p.lock_len + GRACE
 
 
 func _land_takedown() -> void:
@@ -967,8 +991,8 @@ func _land_takedown() -> void:
 	v.held = false
 	stats.takedowns += 1
 	var dir := Vector2.from_angle(p.ang)
-	if p.move == "choke":
-		_kill(v, "melee", dir, "neck", v.pos, 3.0)
+	if SILENT.has(p.move):
+		_kill(v, "melee", dir, "neck", v.pos, 3.0, p.move)
 		return
 	stats.finishers += 1
 	var m: Dictionary = FINISHERS[p.move]
@@ -1148,6 +1172,14 @@ func _kill(g: Guard, how: String, dir: Vector2, part := "chest", at := Vector2.Z
 	events.append({"t": "kill", "pos": g.pos, "id": g.id, "how": how, "dir": dir, "part": part, "at": at, "power": power, "move": move})
 	if g == target:
 		events.append({"t": "objective"})
+	# Whoever is nearest and watching has something to say about it.
+	var near: Guard = null
+	for o in guards:
+		if o.alive and not o.held and o.reel <= 0.0 and o.pos.distance_to(g.pos) < 9.0 and (near == null or o.pos.distance_to(g.pos) < near.pos.distance_to(g.pos)):
+			if absf(angle_difference(o.ang, (g.pos - o.pos).angle())) < 1.3 and level.los(o.pos, g.pos, Level.SEE_OVER):
+				near = o
+	if near:
+		events.append({"t": "witness", "pos": near.pos, "id": near.id, "body": g.id})
 
 
 func _update_corpses(dt: float) -> void:
@@ -1304,7 +1336,11 @@ func _update_radio(dt: float) -> void:
 	if radio >= 1.0:
 		radio = 0.0
 		radio_cd = 14.0
-		events.append({"t": "radio"})
+		var caller := -1
+		for g in guards:
+			if g.alive and not g.held and g.state == COMBAT and g.type != "target":
+				caller = g.id
+		events.append({"t": "radio", "id": caller})
 		for g in guards:
 			if g.alive and not g.held and g.type != "target" and g.state != COMBAT:
 				_investigate(g, player.pos, true)
@@ -1577,6 +1613,8 @@ func _combat(g: Guard, dt: float) -> void:
 	if g.sees:
 		g.poi = player.pos
 		g.lost = 0.0
+		if player.lock > 0.0:
+			g.react = maxf(g.react, 0.45)      # no clean shot while you have hold of somebody
 		g.react -= dt
 		var d := player.pos - g.pos
 		_face(g, d.angle(), 8.0, dt)
@@ -1598,6 +1636,7 @@ func _combat(g: Guard, dt: float) -> void:
 			return
 	if g.lost > 9.0 or _go(g, g.poi, g.t.run, dt):
 		g.state = SEARCH
+		events.append({"t": "lost", "pos": g.pos, "id": g.id})
 		g.looks = 5
 		g.wait = 1.4
 		g.look = g.ang
@@ -1636,7 +1675,11 @@ func _look_for_bodies(g: Guard, dt: float) -> void:
 			continue
 		b.found = true
 		stats.bodies += 1
-		events.append({"t": "body", "pos": b.pos, "id": g.id})
+		var also := -1
+		for o in guards:
+			if o != g and o.alive and not o.held and o.pos.distance_to(g.pos) < 12.0 and (also < 0 or o.pos.distance_to(g.pos) < guards[also].pos.distance_to(g.pos)):
+				also = o.id
+		events.append({"t": "body", "pos": b.pos, "id": g.id, "body": b.id, "also": also})
 		if g.type == "target":
 			_flee(g)
 		else:

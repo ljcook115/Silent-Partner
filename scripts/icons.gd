@@ -1,25 +1,8 @@
-class_name Status
-extends Control
-## Bottom left: the two weapons you carry, their rounds, coins, the vest, and your upgrades.
+class_name Icons
+extends RefCounted
+## Pictures of the weapons and line drawings of the upgrades, for any interface to use.
 
-const IVORY := Color("f4efe4")
-const BRASS := Color("c8a35a")
-const BLOOD := Color("d4213d")
-const TEAL := Color("5fc7bd")
-const INK := Color(0.018, 0.022, 0.032, 0.84)
-const SLANT := 0.22
-var sim: Sim
-var font: Font
-var bold: Font
-var swing := 0.0                 # slides the plates when you switch
-var was := 0
 static var art := {}
-
-
-func _init() -> void:
-	custom_minimum_size = Vector2(520, 210)
-	size = custom_minimum_size
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 static func picture(kind: String) -> Texture2D:
@@ -28,101 +11,7 @@ static func picture(kind: String) -> Texture2D:
 	return art[kind]
 
 
-func _process(dt: float) -> void:
-	if sim and is_visible_in_tree():
-		if sim.player.hand != was:
-			was = sim.player.hand
-			swing = 1.0
-		swing = move_toward(swing, 0.0, dt * 5.0)
-		queue_redraw()
-
-
-## A leaning plate, the shape everything in the interface is built from.
-static func plate(c: CanvasItem, r: Rect2, col: Color, edge := Color(0, 0, 0, 0), slant := SLANT) -> void:
-	var s := r.size.y * slant
-	c.draw_colored_polygon(PackedVector2Array([r.position + Vector2(s, 0), r.position + Vector2(r.size.x + s, 0), r.position + Vector2(r.size.x, r.size.y), r.position + Vector2(0, r.size.y)]), col)
-	if edge.a > 0.0:
-		c.draw_colored_polygon(PackedVector2Array([r.position + Vector2(s, 0), r.position + Vector2(s + 6, 0), r.position + Vector2(6, r.size.y), r.position + Vector2(0, r.size.y)]), edge)
-
-
-func _gun(kind: String, box: Rect2, col: Color) -> void:
-	var t := picture(kind)
-	var k := minf(box.size.x / t.get_width(), box.size.y / t.get_height())
-	var s := Vector2(t.get_width(), t.get_height()) * k
-	draw_texture_rect(t, Rect2(box.position + (box.size - s) * 0.5, s), false, col)
-
-
-func _draw() -> void:
-	if not sim:
-		return
-	var p := sim.player
-	var arm: Sim.Arm = p.slots[p.hand]
-	var other: Sim.Arm = p.slots[1 - p.hand]
-	# The one put away.
-	var y := 62.0 + 26.0 * swing
-	plate(self, Rect2(30, y, 226, 38), Color(INK, 0.66), Color(IVORY, 0.35))
-	if other:
-		_gun(other.kind, Rect2(48, y + 5, 108, 28), Color(IVORY, 0.62))
-		if other.size > 0:
-			draw_string(bold, Vector2(170, y + 26), "%d" % other.mag, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(IVORY, 0.7) if other.mag > 0 else BLOOD)
-		_key(Vector2(214, y + 19), "X")
-	else:
-		draw_string(font, Vector2(56, y + 25), "Free hand", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(IVORY, 0.42))
-	# The one in use.
-	var top := 106.0 - 14.0 * swing
-	var low := arm != null and arm.size > 0 and arm.mag <= maxi(2, arm.size / 5)
-	plate(self, Rect2(2, top, 356, 76), INK, BLOOD if low else BRASS)
-	if arm:
-		_gun(arm.kind, Rect2(30, top + 12, 186, 52), Color(1.0, 0.97, 0.90, 1.0 - 0.6 * swing))
-	else:
-		draw_string(bold, Vector2(40, top + 46), "Bare hands", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, IVORY)
-	if arm and arm.size > 0:
-		var num := "%d" % arm.mag
-		var w := bold.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 50).x
-		draw_string(bold, Vector2(292 - w, top + 55), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 50, BLOOD if low else IVORY)
-		draw_string(bold, Vector2(300, top + 54), "+%d" % p.reserve, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(IVORY, 0.75) if p.reserve > 0 else Color(IVORY, 0.35))
-	elif arm:
-		_key(Vector2(246, top + 38), "G")
-		draw_string(font, Vector2(264, top + 44), "throw", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(IVORY, 0.7))
-	# Rounds, one mark each.
-	if arm and arm.size > 0:
-		var step := minf(15.0, 350.0 / arm.size)
-		var filling := 1.0 - p.reload / p.reload_len if p.reload > 0.0 else 0.0
-		for i in arm.size:
-			var c := (BLOOD if low else IVORY) if i < arm.mag else Color(1, 1, 1, 0.16)
-			if p.reload > 0.0 and i >= arm.mag and float(i) / arm.size < filling:
-				c = BRASS
-			var x := 3.0 + i * step
-			draw_colored_polygon(PackedVector2Array([Vector2(x + 2.6, top + 83), Vector2(x + step - 1.4, top + 83), Vector2(x + step - 4.0, top + 95), Vector2(x, top + 95)]), c)
-	# Coins and the vest.
-	var cx := 392.0
-	for i in p.coins:
-		var at := Vector2(cx + (i % 5) * 15, top + 60 - (i / 5) * 18)
-		draw_circle(at, 8.5, Color(0, 0, 0, 0.55))
-		draw_circle(at, 7.0, BRASS)
-		draw_arc(at, 4.5, 0, TAU, 16, Color("7a5f2c"), 1.2, true)
-	if p.vest:
-		icon(self, "vest", Vector2(400, top + 22), 17.0, TEAL)
-	# Upgrades you carry.
-	var k := 0
-	for key: String in sim.perks:
-		if key == "vest":
-			continue
-		var at := Vector2(26 + k * 38, 28)
-		plate(self, Rect2(at - Vector2(19, 16), Vector2(32, 32)), Color(INK, 0.7))
-		icon(self, key, at, 11.0, BRASS if Sim.PERKS[key].kind != "self" else TEAL)
-		if sim.perks[key] > 1:
-			draw_string(bold, at + Vector2(8, 17), "%d" % sim.perks[key], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, IVORY)
-		k += 1
-
-
-func _key(at: Vector2, s: String) -> void:
-	draw_rect(Rect2(at - Vector2(10, 10), Vector2(20, 20)), Color(IVORY, 0.85))
-	var w := bold.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	draw_string(bold, at + Vector2(-w * 0.5, 5.5), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("14110d"))
-
-
-## Line drawing for each upgrade, used here and on the cards.
+## Line drawing for each upgrade.
 static func icon(c: CanvasItem, key: String, at: Vector2, r: float, col: Color) -> void:
 	var w := maxf(1.5, r * 0.11)
 	var line := func(pts: Array) -> void:

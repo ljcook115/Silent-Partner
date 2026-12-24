@@ -270,6 +270,35 @@ public static class Synth {
         double p = 0; return delegate (double t, Random r) { p += (lo + (hi - lo) * Math.Exp(-t * rate)) / SR; return Math.Tanh(Math.Sin(2 * Math.PI * p) * 2) * Math.Exp(-t * k) * vol; };
     }
 
+    // One syllable of nobody in particular: a buzzing throat through three mouth resonances, with a puff of breath
+    // in front. Strung together they sound like somebody talking in the next room.
+    static Voice Talk(double f0, double[] f, double len, double grit, double puff) {
+        Saw throat = new Saw(0); Filt a = new Filt(), b = new Filt(), c = new Filt(), d = new Filt();
+        return delegate (double t, Random r) {
+            double env = Math.Min(1, t / .014) * Math.Exp(-Math.Pow(Math.Max(0, t - len * .5) / (len * .26), 2)), glide = Smooth01(t / (len * .8));
+            double x = throat.Next(f0 * (1 + .13 * Math.Exp(-t * 16) - .10 * t / len + .010 * Math.Sin(t * 170) + grit * .10 * Nz(r))) + Nz(r) * (.05 + grit * .35);
+            a.Run(x, f[0] * (1 - .16 * glide), 6); b.Run(x, f[1] * (1 + .10 * glide), 9); c.Run(x, f[2], 10); d.Run(Nz(r), 3400, 1.2);
+            return Math.Tanh((a.Bp + b.Bp * .60 + c.Bp * .30) * .8) * env + d.Bp * puff * Math.Exp(-t * 75);
+        };
+    }
+    static double Smooth01(double x) { x = Math.Max(0, Math.Min(1, x)); return x * x * (3 - 2 * x); }
+    // guard, low (heavies), cool (elites), posh (executives), wire (the voice on the lift phone)
+    static void Voices(string dir) {
+        double[][] mouth = { new double[] { 710, 1100, 2450 }, new double[] { 540, 860, 2400 }, new double[] { 520, 1780, 2500 }, new double[] { 320, 2150, 2900 }, new double[] { 340, 920, 2250 }, new double[] { 620, 1500, 2500 } };
+        double[] len = { .15, .13, .12, .10, .13, .11 }, puff = { .5, .9, .3, 1.1, .6, .8 }, up = { 1, .94, 1.06, 1.10, .92, 1.02 };
+        for (int i = 0; i < 6; i++) {
+            Fx(dir, "say_guard_" + (i + 1), len[i] + .05, -25, .16, "H 150 0 0.7; p 2600 2 0.9", Talk(124 * up[i], mouth[i], len[i], .16, puff[i] * .5));
+            Fx(dir, "say_low_" + (i + 1), len[i] * 1.35 + .05, -24, .16, "H 80 0 0.7; h 3500 -4 0.7", Talk(76 * up[i], new double[] { mouth[i][0] * .84, mouth[i][1] * .86, mouth[i][2] * .86 }, len[i] * 1.35, .30, puff[i] * .35));
+            Fx(dir, "say_cool_" + (i + 1), len[i] * .85 + .05, -25, .10, "H 260 0 0.7; h 4200 -6 0.7; p 1500 3 0.8", Talk(142 * up[i], mouth[i], len[i] * .85, .10, puff[i] * .7));
+            Fx(dir, "say_posh_" + (i + 1), len[i] * 1.1 + .05, -25, .16, "H 160 0 0.7; p 1100 3 0.8", Talk(158 * up[i], new double[] { mouth[i][0] * 1.06, mouth[i][1] * 1.08, mouth[i][2] }, len[i] * 1.1, .06, puff[i] * .5));
+            Voice tape = Talk(104 * up[i], mouth[i], len[i] * 1.2, .05, puff[i] * .5); double drift = i;
+            Fx(dir, "say_wire_" + (i + 1), len[i] * 1.2 + .05, -23, 0, "H 420 0 0.7; h 2900 -14 0.7; p 1300 4 0.8", delegate (double t, Random r) { return Math.Tanh(tape(t, r) * 2.2) * .7 + Nz(r) * .035 + (r.NextDouble() < .0016 ? Nz(r) : 0) + S(50, t + drift) * .02; });
+        }
+        Fx(dir, "tape_on", .30, -24, 0, "H 300 0 0.7", Mix(Noise(1800, 3, 1, 0, 90, 2.4), Noise(700, 2, 1, .09, 60, 2.2), Noise(3200, .8, 1, .10, 9, .25)));
+        Fx(dir, "ring", .95, -22, .2, "H 350 0 0.7; h 5000 -4 0.7", delegate (double t, Random r) { double on = t < .36 || t > .46 && t < .82 ? 1 : 0; return (S(1180, t) + S(1480, t) * .8 + S(2960, t) * .3) * (.55 + .45 * Math.Sign(S(21, t))) * on * .4; });
+        Fx(dir, "stamp", .22, -18, .15, Mix(Drop(190, 60, 60, 26, 1.0), Noise(1500, 1.2, 1, 0, 70, 1.6)));
+    }
+
     // A silenced shot, in stereo: the hammer's tick, a hit of gas through the can, a chest thump, then the slide
     // working back and forward. Three takes per gun, so rapid fire never sounds copied.
     static void Shot(string dir, string gun, int take, double thumpHi, double thumpLo, double thumpFade, double gasHi, double gasLo, double gasFade, double[] clack, double[] modes, double metal, double lufs) {
@@ -340,6 +369,7 @@ public static class Synth {
         Fx(dir, "objective", 1.0, -18, 0.5, Mix(Tone(523.25, 0, 5, 0.6), Tone(1046.5, 0, 8, 0.2), Tone(783.99, 0.14, 4.5, 0.6), Tone(1568, 0.14, 8, 0.2)));
         Fx(dir, "lift", 1.4, -18, 0.5, "H 200 0 0.7; h 4000 2 0.7", Mix(Tone(1318.5, 0, 3, 0.6), Tone(2637, 0, 5, 0.2), Tone(1046.5, 0.3, 2.6, 0.6), Tone(2093, 0.3, 5, 0.2)));
         Fx(dir, "ui", 0.07, -26, 0, Mix(Tone(880, 0, 70, 0.6), Noise(4000, 3, 1, 0, 140, 1)));
+        Voices(dir);
         Fx(dir, "dead", 1.6, -13, 0.5, "H 32 0 0.7; h 600 5 0.7", Mix(Drop(130, 30, 7, 2.4, 1.6), Noise(300, 0.8, 0, 0, 4, 2)));
     }
 }

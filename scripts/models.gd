@@ -146,13 +146,14 @@ static func far(name: String) -> ArrayMesh:
 	return fetch(name + "_far" if FileAccess.file_exists("res://models/%s_far.bin" % name) else name).mesh
 
 
-static func gun(kind: String, set_ := "gun_") -> MeshInstance3D:
+## `paint` replaces the finish of some parts, as in FINISH.
+static func gun(kind: String, set_ := "gun_", paint := {}) -> MeshInstance3D:
 	var d := fetch(set_ + kind)
 	var n := MeshInstance3D.new()
 	n.mesh = d.mesh
 	var parts: Dictionary = FINISH.get(kind if set_ != "att_" else "att", FINISH.guard)
 	for i in d.slots.size():
-		var f: Array = parts[d.slots[i]]
+		var f: Array = paint.get(d.slots[i], parts[d.slots[i]])
 		var key := "gun %s" % [f]
 		if not mat_cache.has(key):
 			var m := ShaderMaterial.new()

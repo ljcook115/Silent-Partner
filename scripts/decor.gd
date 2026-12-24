@@ -31,7 +31,7 @@ const SIZES := {
 	FIELD: Vector2(0.95, 1.2), SHAPES: Vector2(1.0, 1.0), SKYLINE: Vector2(1.5, 0.9), HILLS: Vector2(1.35, 0.85), BRUSH: Vector2(1.25, 1.05),
 	BOARD: Vector2(1.8, 1.05), DIPLOMA: Vector2(0.52, 0.4), SCREEN: Vector2(1.75, 1.0), CLOCK: Vector2(0.44, 0.44), POSTER: Vector2(0.72, 1.02), WARNING: Vector2(0.42, 0.5),
 }
-const FIRMS := ["Halloway Voss", "Meridian & Pryce", "Castellan Group", "Whitlock Adeyemi", "Northgate Capital", "Rourke Sato LLP"]
+const FIRMS := ["Ostrander Pike", "Ostrander Pike", "Pike Holdings", "Whitlock Delacroix", "Ostrander Pike LLP", "OP Capital"]
 
 var view: LevelView
 var level: Level

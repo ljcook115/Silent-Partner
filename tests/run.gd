@@ -47,6 +47,8 @@ func _gen(shard: int) -> void:
 		var s := Sim.new(lv, n, {}, i)
 		for g in s.guards:
 			check(lv.reach[lv.idx(g.pos)] >= 0, "guard reachable %d" % i)
+			check(not s.need_kill or Story.floor_info(n, i).has("name"), "floor %d names its target" % n)
+			check(not s.need_intel or Story.floor_info(n, i).has("file"), "floor %d names its file" % n)
 			check(g.pos.distance_to(lv.start) > 5.0, "guard not on spawn %d (%.1f)" % [i, g.pos.distance_to(lv.start)])
 	print("60 floors, avg %.1f areas, %.0f ms each" % [rooms / 60.0, (Time.get_ticks_msec() - t0) / 60.0])
 
@@ -188,6 +190,12 @@ func _arena(kind := "guard", at := Vector2(12, 10), ang := 0.0) -> Sim:
 	g.wait = 99.0
 	g.look = ang
 	return s
+
+
+func _with(over: Dictionary) -> Dictionary:
+	var i := IDLE.duplicate()
+	i.merge(over, true)
+	return i
 
 
 ## An alert guard a step away who can't shoot yet.
@@ -378,6 +386,66 @@ func _rules() -> void:
 	s = _arena("guard", Vector2(9, 10), 0.0)
 	ev = _run(s, 1.0, {}, {"melee": true})
 	check(not s.guards[0].alive and s.stats.takedowns == 1 and s.stats.spotted == 0, "takedown from behind is silent and lethal")
+	# Nobody can hurt you while you are busy with somebody, or straight afterwards.
+	for how: String in ["finisher", "takedown"]:
+		s = _arena("guard", Vector2(9.1, 10), 0.0)
+		var foes := []
+		for at: Vector2 in [Vector2(8, 5.5), Vector2(4, 10), Vector2(8, 14.5)]:
+			var o := s._spawn("guard", 0)
+			o.pos = at
+			o.ang = (s.player.pos - at).angle()
+			foes.append(o)
+		if how == "finisher":
+			s.guards[0].ang = PI
+			s._reel(s.guards[0], "daze", Vector2.RIGHT, 3.0)
+		var tried := 0
+		s.update(1.0 / 60.0, _with({"aim": Vector2(18, 10), "melee": true}))
+		check(s.player.lock > 0.0, "F starts a %s" % how)
+		var busy := s.player.lock_len
+		var clock := 0.0
+		while clock < busy + Sim.GRACE - 0.05 and s.player.alive:
+			for o: Sim.Guard in foes:
+				if o.alive:
+					o.state = Sim.COMBAT
+					o.pos = o.pos if clock < 0.5 else o.pos.move_toward(s.player.pos + (o.pos - s.player.pos).normalized() * 2.5, 0.05)
+			# A bullet from every side, on every tick.
+			for o: Sim.Guard in foes:
+				s._shoot(s.player.pos + (o.pos - s.player.pos).normalized() * 1.2, (s.player.pos - o.pos).normalized(), 21.0, true)
+				tried += 1
+			s.update(1.0 / 60.0, _with({"aim": Vector2(18, 10)}))
+			clock += 1.0 / 60.0
+		check(s.player.alive and tried > 100, "%d bullets can't touch you during a %s" % [tried, how])
+		check(not s.guards[0].alive, "the %s still kills" % how)
+		s.bullets.clear()
+		s.player.safe = 0.0
+		s.hurt(1, Vector2.RIGHT)
+		check(not s.player.alive, "and you can be hurt again afterwards")
+	# Talk: a body is found by somebody, who names it, and somebody else answers.
+	s = _arena("guard", Vector2(12, 10), 0.0)
+	var dead := s._spawn("guard", 0)
+	dead.alive = false
+	dead.pos = Vector2(15, 10)
+	var friend := s._spawn("guard", 0)
+	friend.pos = Vector2(12, 13)
+	friend.ang = PI
+	s.player.pos = Vector2(3, 17)
+	var found := {}
+	for i in 60:
+		s.update(1.0 / 60.0, _with({"sneak": true}))
+		for e in s.events:
+			if e.t == "body":
+				found = e
+		s.events.clear()
+	check(found.get("body", -1) == dead.id and found.get("also", -1) == friend.id, "a found body is reported with who it is and who answers")
+	for type: String in ["guard", "heavy", "elite", "target"]:
+		for what: String in Story.BARKS:
+			var line := Story.bark(what, type, "player_bull", "Reyes", 3)
+			check(not "{" in line and (line != "" or type == "target"), "%s has something to say about %s" % [type, what])
+	for n in range(1, 16):
+		for m in Wardrobe.PARTNERS:
+			var call_ := Story.call_for(n, m.model)
+			check(call_.size() >= 2 and call_.all(func(l: Array) -> bool: return l[1] is String and l[1] != ""), "floor %d has a call for %s" % [n, m.name])
+		check(Story.floor_info(n, 7).has("clause"), "floor %d has a clause" % n)
 	s = _arena("heavy", Vector2(9.2, 10), PI)
 	s._enter_combat(s.guards[0], true)
 	s.guards[0].stun = 0.5

@@ -63,6 +63,12 @@ func _ready() -> void:
 	for f in ["brass", "smg", "punch", "kick", "slam", "whoosh", "bat_swing", "bat_hit", "clatter", "grab", "vest", "gun", "shotgun", "step1", "step2", "step_heavy", "glass", "takedown", "swing", "body", "hit", "impact", "door", "toss", "coin",
 			"reload", "empty", "ammo", "huh", "alert", "radio", "hurt", "roll", "objective", "lift", "ui", "dead"]:
 		fx[f] = load("res://audio/fx/%s.wav" % f)
+	for v in ["guard", "low", "cool", "posh", "wire"]:
+		for i in 6:
+			var f := "say_%s_%d" % [v, i + 1]
+			fx[f] = load("res://audio/fx/%s.wav" % f)
+	for f in ["tape_on", "ring", "stamp"]:
+		fx[f] = load("res://audio/fx/%s.wav" % f)
 	add_child(ears)
 	ears.make_current()
 	for i in 24:
@@ -175,3 +181,25 @@ func ui(name_: String, db := 0.0) -> void:
 			s.volume_db = db
 			s.play()
 			return
+
+
+## Which voice each kind of person has.
+const VOICE := {"guard": "guard", "heavy": "low", "elite": "cool", "target": "posh"}
+
+
+## Mumbles a line of dialogue: a few syllables from where they stand, faster and higher when they are upset.
+func say(type: String, id: int, p: Vector2, text: String, mood: int) -> void:
+	var n := clampi(text.length() / 6, 2, 7)
+	var pitch: float = (0.92 + 0.045 * (id % 5)) * [1.0, 1.05, 1.16][mood]
+	for i in n:
+		var beat_: float = i * [0.150, 0.130, 0.105][mood] * randf_range(0.9, 1.12)
+		var f := "say_%s_%d" % [VOICE.get(type, "guard"), randi_range(1, 6)]
+		var up: float = pitch * (1.06 if i == n - 1 and text.ends_with("?") else 1.0 - 0.02 * i) * randf_range(0.97, 1.03)
+		get_tree().create_timer(beat_).timeout.connect(func() -> void:
+			at(f, p, [-3.0, -1.0, 2.0][mood], 0.0)
+			pool[(next - 1) % pool.size()].pitch_scale = up)
+
+
+## One syllable of the voice on the phone.
+func wire() -> void:
+	ui("say_wire_%d" % randi_range(1, 6), -2.0)

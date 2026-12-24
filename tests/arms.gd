@@ -4,7 +4,7 @@ extends SceneTree
 ## From each point on the forearms and hands a ray goes straight out from the spine. If it meets the front
 ## of the torso first, that point is under the clothes, by the length of the ray.
 
-const POSES := ["relaxed", "walk", "run", "ready", "aim", "aim_walk", "crouch", "crouch_aim", "crouch_run", "tuck", "reload", "choke", "strike", "vault", "drag", "held", "cower", "turn"]
+const POSES := ["relaxed", "walk", "run", "ready", "aim", "aim_walk", "crouch", "crouch_aim", "crouch_run", "tuck", "reload", "choke", "snap", "bar", "got_choke", "roll", "vault", "drag", "held", "cower", "turn"]
 const LIMIT := 0.012              # cloth and skin give a little where an arm rests on them
 
 var out := ""
@@ -57,6 +57,9 @@ func _initialize() -> void:
 
 
 func _next() -> void:
+	# Only players dodge.
+	if POSES[pose] == "roll" and not model.begins_with("player_"):
+		pose += 1
 	if fig:
 		fig.free()
 	if model.begins_with("player_"):
@@ -93,7 +96,7 @@ func _read() -> void:
 				if w[i * 4 + k] > w[i * 4 + top]:
 					top = k
 			var bone := b[i * 4 + top]
-			if bone in [Figure.R_FORE, Figure.L_FORE, Figure.R_TWIST, Figure.L_TWIST, Figure.R_HAND, Figure.L_HAND, Figure.R_GRIP, Figure.L_GRIP]:
+			if bone in [Figure.R_FORE, Figure.L_FORE, Figure.R_TWIST, Figure.L_TWIST, Figure.R_HAND, Figure.L_HAND] or bone >= Figure.FING:
 				part[i] = 1
 				if i % 9 == 0:
 					arm_v.append(i)
@@ -148,7 +151,7 @@ func _measure() -> void:
 		if d > w[0]:
 			w[0] = d
 			var bn := bones[arm_s[i]][arm_v[i] * 4]
-			w[1] = "%s %s" % ["right" if bn in [Figure.R_FORE, Figure.R_TWIST, Figure.R_HAND, Figure.R_GRIP] else "left", "hand" if bn in [Figure.R_HAND, Figure.L_HAND, Figure.R_GRIP, Figure.L_GRIP] else "forearm"]
+			w[1] = "%s %s" % ["right" if bn in [Figure.R_FORE, Figure.R_TWIST, Figure.R_HAND] or bn >= Figure.FING and bn < Figure.FING + 15 else "left", "hand" if bn in [Figure.R_HAND, Figure.L_HAND] or bn >= Figure.FING else "forearm"]
 	w[2] = maxi(w[2], deep)
 
 
@@ -190,17 +193,18 @@ func _act(dt: float) -> void:
 	var p: String = POSES[pose]
 	var v := Vector2.ZERO
 	var face := 0.0
-	fig.want_ready = 1.0 if p in ["ready", "aim", "aim_walk", "crouch_aim", "tuck", "reload", "strike", "turn"] else 0.0
+	fig.want_ready = 1.0 if p in ["ready", "aim", "aim_walk", "crouch_aim", "tuck", "reload", "turn"] else 0.0
 	fig.want_ads = 1.0 if p in ["aim", "aim_walk", "crouch_aim"] else 0.0
 	fig.crouch = p.begins_with("crouch")
 	fig.tuck = 1.0 if p == "tuck" else 0.0
 	fig.dragging = p == "drag"
 	fig.held = p == "held"
 	fig.cower = p == "cower"
-	fig.strike_quiet = p == "choke"
 	var u := fposmod(t, 1.0)
 	fig.reload = u if p == "reload" and not fig.hold.has("club") else 0.0      # nobody reloads a bat
-	fig.strike = 1.0 - u if p in ["choke", "strike"] else 0.0
+	fig.move = p if Moves.SETS.has(p) and (p != "bar" or fig.hold.has("club")) else ""
+	fig.move_k = u
+	fig.roll = 1.0 - u if p == "roll" else 0.0
 	fig.vault = maxf(u, 0.02) if p == "vault" else 0.0
 	match p:
 		"walk", "drag": v = Vector2(1.7, 0)

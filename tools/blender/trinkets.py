@@ -45,7 +45,7 @@ class Body:
             V.append(p); B.append(b); W.append(w); F.append(t + base)
         self.V, self.B, self.W = np.concatenate(V), np.concatenate(B), np.concatenate(W)
         self.tree = BVHTree.FromPolygons(self.V.tolist(), np.concatenate(F).tolist())
-        arm = np.where(np.isin(self.B, [5, 6, 7, 8, 9, 10, 17, 18, 41, 42]), self.W, 0).sum(1)
+        arm = np.where(np.isin(self.B, [5, 6, 7, 8, 9, 10, 17, 18, 41, 42, 43, 44, 47, 48, *range(51, 81)]), self.W, 0).sum(1)
         tri = np.concatenate(F)
         self.trunk = BVHTree.FromPolygons(self.V.tolist(), tri[(arm[tri] < 0.3).all(1)].tolist())
         self.kd = KDTree(len(self.V))

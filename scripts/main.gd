@@ -2,11 +2,8 @@ extends Node3D
 ## Game flow: title, floors, death, perks. Feeds input to the Sim and turns its events into
 ## animation, ragdolls, blood, sound and camera work.
 
-enum { TITLE, PLAY, PAUSE, CLEAR, DEAD }
+enum { TITLE, PLAY, PAUSE, CLEAR, DEAD, CALL }
 
-const FIRST := ["Mr.", "Ms.", "Dr."]
-const LAST := ["Halloway", "Voss", "Castellan", "Pryce", "Okafor", "Lindqvist", "Marchetti", "Sato", "Delacroix", "Rourke", "Whitlock", "Adeyemi"]
-const ROLE := ["Chief Financial Officer", "Head of Acquisitions", "General Counsel", "Regional Director", "Head of Compliance", "Chairman of the Board"]
 const FOV := 36.0
 # Where on the body each hit lands: height, share of the force the rest of the body takes, force multiplier.
 const WOUND := {
@@ -42,6 +39,10 @@ var reflex := 0.0                # slow motion after being spotted
 var trauma := 0.0
 var focus := Vector2.ZERO
 var zoom := 0.0
+var low_view := Transform3D.IDENTITY
+var hush := 0.0                  # 1 while the camera holds on a takedown, whatever the mouse is doing
+var hush_t := 0.0
+var hush_at := Vector2.ZERO
 var height := 18.0               # camera height, set with the mouse wheel
 var height_now := 18.0
 var partner := 0
@@ -55,6 +56,10 @@ var coin_nodes: Array[MeshInstance3D] = []
 var item_nodes := {}             # item id -> {node, from, turn, spin}
 var beam: MeshInstance3D         # laser sight
 var told := {}                   # hints already given this run
+var hushed := {}                 # guard id -> seconds until they may speak again
+var heard := 0                   # last floor whose phone call has been taken this run
+var rise := 1.0                  # 0 at the lift, 1 once the camera is overhead
+var calls := true                # tests turn the phone off
 var soft: GradientTexture2D
 var pilot := Callable()          # tests can supply input instead of the player
 var keep := true                 # tests turn this off so they never touch the real save
@@ -66,6 +71,11 @@ func _ready() -> void:
 		best = cfg.get_value("run", "best", 0)
 		partner = clampi(cfg.get_value("run", "partner", 0), 0, Wardrobe.PARTNERS.size() - 1)
 		height = clampf(cfg.get_value("run", "height", 18.0), 8.0, 24.0)
+		hud.skin = cfg.get_value("run", "look", 1)
+		for m in Wardrobe.PARTNERS:
+			var was_: Array = cfg.get_value("wardrobe", m.model, [0, 0])
+			var most := Wardrobe.range_of(m.model)
+			Wardrobe.picked[m.model] = [clampi(was_[0], 0, most[0] - 1), clampi(was_[1], 0, most[1] - 1)]
 		for b: String in hud.volumes:
 			hud.volumes[b] = cfg.get_value("volume", b, hud.volumes[b])
 	add_child(sound)
@@ -109,6 +119,14 @@ func _ready() -> void:
 		sound.set_volume(b, hud.volumes[b])
 	hud.start_pressed.connect(_new_run)
 	hud.partner_changed.connect(_choose)
+	hud.hair_changed.connect(_restyle)
+	hud.look_changed.connect(_relook)
+	hud.call_ended.connect(_hang_up)
+	hud.syllable.connect(func(who: String) -> void:
+		if who == "V":
+			sound.wire()
+		else:
+			sound.say("heavy" if partner == 2 else "guard", partner, sim.player.pos, "mm", 0))
 	hud.resume_pressed.connect(func() -> void: _pause(false))
 	hud.lighting_pressed.connect(func() -> void:
 		_pause(false)
@@ -159,6 +177,9 @@ func _save() -> void:
 	cfg.set_value("run", "best", best)
 	cfg.set_value("run", "partner", partner)
 	cfg.set_value("run", "height", height)
+	cfg.set_value("run", "look", hud.skin)
+	for m: String in Wardrobe.picked:
+		cfg.set_value("wardrobe", m, Wardrobe.picked[m])
 	for b: String in hud.volumes:
 		cfg.set_value("volume", b, hud.volumes[b])
 	cfg.save("user://save.cfg")
@@ -192,6 +213,24 @@ func _choose(by: int) -> void:
 	_save()
 
 
+## Another haircut (0) or colour (1) for whoever is on the title screen.
+func _restyle(which: int, by: int) -> void:
+	sound.ui("ui")
+	var model: String = Wardrobe.PARTNERS[partner].model
+	var now: Array = Wardrobe.pick(model).duplicate()
+	now[which] = posmod(now[which] + by, Wardrobe.range_of(model)[which])
+	Wardrobe.picked[model] = now
+	hero.queue_free()
+	_dress_hero()
+	_save()
+
+
+func _relook(by: int) -> void:
+	sound.ui("ui")
+	hud.wear(hud.skin + by)
+	_save()
+
+
 func _dress_hero() -> void:
 	Figure.partner = Wardrobe.PARTNERS[partner].model
 	hero = Figure.new("player")
@@ -205,13 +244,46 @@ func _new_run() -> void:
 	floor_no = 1
 	perks = {}
 	told = {}
+	heard = 0
 	run_seed = randi() % 1000000
 	_start_floor()
 
 
 func _start_floor() -> void:
 	_load_floor(floor_no, run_seed + floor_no * 1013)
+	hud.brief(floor_no, Story.floor_info(floor_no, run_seed + floor_no))
+	rise = 1.0
+	if calls and heard < floor_no and not pilot.is_valid():
+		# Take the call before the doors open.
+		heard = floor_no
+		state = CALL
+		rise = 0.0
+		title_t = 0.0
+		hero.close_up(true)
+		for g in sim.guards:
+			figures[g.id].visible = false
+		vision.cover.visible = false
+		sound.dying = false
+		sound.mode = "menu"
+		sound.muffled = false
+		sound.start_track(floor_no - 1)
+		sound.ui("ring", -4.0)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		hud.show_call(Story.call_for(floor_no, Wardrobe.PARTNERS[partner].model), Wardrobe.PARTNERS[partner].name)
+		return
+	_open_doors()
+
+
+func _hang_up() -> void:
+	if state == CALL:
+		sound.ui("tape_on", -3.0)
+		_open_doors()
+
+
+## The lift doors open and play begins.
+func _open_doors() -> void:
 	state = PLAY
+	vision.cover.visible = true
 	hero.hair.detail(clampf(1.6 / height, 0.05, 1.0))
 	hero.close_up(false)
 	for l in stage:
@@ -227,10 +299,8 @@ func _start_floor() -> void:
 	reflex = 0.0
 	crouched = false
 	_pointer()
-	var r := RandomNumberGenerator.new()
-	r.seed = run_seed + floor_no
-	var who := "%s %s" % [FIRST[r.randi() % FIRST.size()], LAST[r.randi() % LAST.size()]]
-	hud.brief(floor_no, "%s, %s" % [who, ROLE[r.randi() % ROLE.size()]])
+	hud.card_age = 0.0
+	hushed.clear()
 	if floor_no == 1:
 		var n := sim
 		get_tree().create_timer(5.0).timeout.connect(func() -> void:
@@ -282,7 +352,7 @@ func _load_floor(n: int, seed_value: int) -> void:
 	lighting.enter(view, vision)
 	_dress_hero()
 	for g in sim.guards:
-		var f := Figure.new(g.type, g.id)
+		var f := Figure.new(g.type, g.id if g.type != "target" else n)
 		world.add_child(f)
 		f.position = _v3(g.pos)
 		f.visible = false
@@ -331,14 +401,24 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.physical_keycode == KEY_ESCAPE:
 			if panel.visible:
 				panel.toggle()
+			elif state == CALL:
+				hud.press_on(true)
+				return
 			elif state == PLAY:
 				_pause(true)
 			elif state == PAUSE:
 				_pause(false)
+		if e.physical_keycode == KEY_F2:
+			_relook(1)
+		if state == CALL and e.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_E, KEY_F]:
+			hud.press_on()
+			pressed.clear()
 		if e.physical_keycode == KEY_C and state == PLAY:
 			crouched = not crouched
 		if e.physical_keycode == KEY_R and state == DEAD:
 			_start_floor()
+	if e is InputEventMouseButton and e.pressed and state == CALL and e.button_index == MOUSE_BUTTON_LEFT:
+		hud.press_on()
 	if e is InputEventMouseButton and e.pressed and state == PLAY:
 		if e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			height = clampf(height * (0.90 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.11), 8.0, 24.0)
@@ -393,12 +473,14 @@ func _process(real_dt: float) -> void:
 	hud.overlay.reflex = reflex
 	env.adjustment_saturation = lerpf(env.adjustment_saturation, 0.35 if reflex > 0.0 else float(lighting.now("saturation")), 1.0 - exp(-9.0 * real_dt))
 	var dt := real_dt * slow
+	hud.beat = sound.beat()
+	hud.peek = state == PLAY and Input.is_physical_key_pressed(KEY_V)
 	if state == PAUSE or state == CLEAR:
 		dt = 0.0
-	if state != TITLE and panel.holds():
+	if state != TITLE and state != CALL and panel.holds():
 		dt = 0.0
 		pressed.clear()
-	if state == TITLE:
+	if state == TITLE or state == CALL:
 		_title_pose(real_dt)
 	elif dt > 0.0:
 		var inp := IDLE
@@ -420,7 +502,7 @@ func _process(real_dt: float) -> void:
 		_weapons(dt)
 		gore.step_drops(dt)
 	flash.light_energy = maxf(0.0, flash.light_energy - real_dt * 70.0)
-	var t := sim.tension() if state != TITLE else 0
+	var t := sim.tension() if state != TITLE and state != CALL else 0
 	if state == PLAY:
 		sound.mode = ["calm", "tense", "combat"][t]
 	view.sync(dt, t, sound.beat(), sim.objective_done() and state != TITLE)
@@ -445,13 +527,13 @@ func _actors(dt: float) -> void:
 		hero.stow(p.slots[1 - p.hand].kind if p.slots[1 - p.hand] else "")
 		var bare := not p.armed()
 		hero.want_ready = 1.0 if p.ads > 0.05 or p.hot > 0.0 or bare and (sim.tension() == 2 or p.combo_t > 0.0) else 0.35 if sim.tension() == 2 or p.crouch else 0.0
-		hero.move = p.act if p.act != "" else p.move if p.lock > 0.0 and Sim.FINISHERS.has(p.move) else ""
+		hero.move = p.act if p.act != "" else p.move if p.lock > 0.0 else ""
 		hero.move_k = 1.0 - p.act_t / p.act_len if p.act != "" else 1.0 - p.lock / p.lock_len
-		hero.roll = clampf(p.roll / 0.42, 0.0, 1.0)
+		hero.roll = clampf(p.roll / Sim.ROLL, 0.0, 1.0)
 		hero.roll_dir = p.roll_dir
 		hero.vault = clampf(1.0 - p.vault / p.vault_len, 0.01, 1.0) if p.vault > 0.0 else 0.0
 		hero.reload = 1.0 - p.reload / p.reload_len if p.reload > 0.0 else 0.0
-		hero.strike = clampf(p.lock / p.lock_len, 0.0, 1.0) if p.lock > 0.0 and p.move == "choke" else 0.0
+		hero.foe = figures.get(p.victim.id) if p.victim else null
 		hero.dragging = p.drag != null
 		hero.brace = _v3(p.cover)
 		hero.peek = _v3(p.peek)
@@ -484,7 +566,12 @@ func _pose_guard(f: Figure, g: Sim.Guard, dt: float) -> void:
 	f.want_ads = 0.6 if g.state == Sim.COMBAT and g.sees else 0.0
 	var p := sim.player
 	var thrown := p.victim == g and Sim.FINISHERS.has(p.move)
-	f.held = g.held and not thrown
+	f.held = false
+	var gripped := p.victim == g and Sim.SILENT.has(p.move)
+	f.move = "got_" + p.move if gripped else ""
+	f.foe = hero if gripped else null
+	if gripped:
+		f.move_k = 1.0 - p.lock / p.lock_len
 	f.disarmed = not g.armed and g.type != "target"
 	f.reel_want = 1.0 if g.reel > 0.3 or thrown else 0.0
 	if g.reel_kind != "":
@@ -576,12 +663,13 @@ func _collapse(f: Figure, g: Sim.Guard, e: Dictionary) -> void:
 	var at := _v3(e.get("at", p), w[0])
 	var dir := _v3(e.dir)
 	var power: float = e.get("power", 14.0) * w[2]
-	if e.get("move", "") != "" or e.get("how", "shot") == "blunt":
+	if e.get("how", "shot") in ["finisher", "blunt"]:
 		var from := _v3(Vector2.from_angle(sim.player.ang))
 		Moves.launch(doll, e.move if e.get("move", "") != "" else "swing", from, power * (1.35 if _window_ahead(p, e.dir) else 1.0))
 	elif e.get("how", "shot") == "melee":
-		# Neck snap: the head is wrenched round and the rest folds where it stands.
-		doll.strike(at, dir.rotated(Vector3.UP, 1.4), 3.2, 0.10)
+		# A snapped neck folds where it stands. Somebody choked is let down.
+		Moves.launch(doll, e.move, dir)
+		f.snapped = 1.2 if e.move == "snap" else 0.0
 	elif _window_ahead(p, e.dir):
 		doll.strike(at, dir, power, 0.62, 2.4)
 	else:
@@ -835,7 +923,7 @@ func _title_pose(dt: float) -> void:
 
 
 func _camera(dt: float) -> void:
-	if state == TITLE:
+	if state == TITLE or state == CALL:
 		# Low three-quarter view with the character on the right, clear of the menu.
 		var p := sim.player
 		var fwd := Vector2.from_angle(p.ang)
@@ -845,7 +933,8 @@ func _camera(dt: float) -> void:
 		cam.position = _v3(at, 1.55)
 		var right := Vector2(fwd.y, -fwd.x)
 		cam.look_at(_v3(p.pos + right * 0.0, 1.28))
-		cam.rotate_object_local(Vector3.UP, 0.22)
+		cam.rotate_object_local(Vector3.UP, 0.22 if state == TITLE else 0.0)
+		low_view = cam.transform
 		return
 	var p := sim.player
 	if panel.holds():
@@ -856,8 +945,16 @@ func _camera(dt: float) -> void:
 		cam.position = Vector3(focus.x, height_now, focus.y + height_now * 0.282)
 		return
 	var want := p.pos
-	var big: bool = p.lock > 0.0 and Sim.FINISHERS.has(p.move)
-	zoom = lerpf(zoom, 1.6 if big else p.ads if state == PLAY else 0.0, 1.0 - exp(-7.0 * dt))
+	# A takedown or finisher takes the camera: it closes in on the two of them and ignores the mouse, then stays
+	# long enough to see the body land.
+	if p.lock > 0.0 and p.move != "" and state == PLAY:
+		hush_t = 0.30 if Sim.SILENT.has(p.move) else 0.45
+		hush_at = p.pos.lerp(p.victim.pos, 0.5) if p.victim else hush_at.lerp(p.pos, 1.0 - exp(-3.0 * dt))
+	else:
+		hush_t -= dt
+	hush = move_toward(hush, 1.0 if hush_t > 0.0 and state == PLAY else 0.0, dt * (6.0 if hush_t > 0.0 else 2.6))
+	var held := smoothstep(0.0, 1.0, hush)
+	zoom = lerpf(zoom, p.ads if state == PLAY else 0.0, 1.0 - exp(-7.0 * dt))
 	if state == PLAY:
 		var m := get_viewport().get_mouse_position() / get_viewport().get_visible_rect().size - Vector2(0.5, 0.5)
 		if pilot.is_valid():
@@ -865,14 +962,20 @@ func _camera(dt: float) -> void:
 		# Aiming pushes the view out along the shot and closes in.
 		var near := height_now / 22.0
 		want += (m * Vector2(9.0, 7.0) * near * (1.0 + 0.9 * zoom)).limit_length((4.5 + 3.0 * zoom) * near)
-	focus = focus.lerp(want, 1.0 - exp(-7.0 * dt))
+	focus = focus.lerp(want.lerp(hush_at, held), 1.0 - exp(-lerpf(7.0, 13.0, held) * dt))
 	trauma = maxf(0.0, trauma - dt * 2.0)
 	var s := trauma * trauma * 0.55
 	var j := Vector3(randf_range(-s, s), 0, randf_range(-s, s))
 	cam.fov = FOV - 3.5 * zoom - 2.0 * minf(1.0, reflex * 3.0)
-	height_now = lerpf(height_now, height, 1.0 - exp(-8.0 * dt))
+	height_now = lerpf(height_now, lerpf(height, minf(height, maxf(8.0, height * 0.58)), held), 1.0 - exp(-8.0 * dt))
 	cam.position = Vector3(focus.x, height_now, focus.y + height_now * 0.282) + j
 	cam.rotation = Vector3(-atan2(1.0, 0.282), 0, 0)
+	if rise < 1.0:
+		# Up and out of the lift.
+		rise = minf(1.0, rise + dt / 1.1)
+		var k := rise * rise * (3.0 - 2.0 * rise)
+		cam.transform = low_view.interpolate_with(cam.transform, k)
+		cam.fov = lerpf(30.0, cam.fov, k)
 
 
 # ------------------------------------------------------------------ effects
@@ -1053,12 +1156,9 @@ func _events() -> void:
 			"pierce": _pierce_fx(e, p)
 			"takedown":
 				sound.at("takedown", p)
-				hero.strike_quiet = e.quiet
-				slow_t = 0.22
-				trauma = minf(1.0, trauma + 0.25)
+				slow_t = 0.16
 			"finisher":
 				sound.at("whoosh", p, 0.0, 0.05)
-				hero.strike_quiet = false
 			"swing":
 				sound.at("bat_swing" if e.move == "swing" else "whoosh", p, 0.0 if e.move == "swing" else -4.0)
 			"blow": _blow_fx(e, p)
@@ -1091,7 +1191,9 @@ func _events() -> void:
 				if not e.merged:
 					hud.toast("%s, %d rounds" % [Sim.WEAPONS[e.kind].name, sim.player.mag] if sim.player.armed() else Sim.WEAPONS[e.kind].name)
 			"swap": sound.at("grab", p, -4.0)
-			"rearm": sound.at("grab", p, -3.0)
+			"rearm":
+				sound.at("grab", p, -3.0)
+				_bark("rearm", e.id)
 			"vest":
 				sound.at("vest", p)
 				hud.toast("The vest took it. You won't get another.", Hud.BLOOD, 2.6)
@@ -1110,17 +1212,28 @@ func _events() -> void:
 					hud.toast("Target down. Now copy the files.", Hud.BRASS)
 				else:
 					hud.toast("Files copied. The target is still breathing.", Hud.BRASS)
-			"huh": sound.at("huh", p)
-			"alert": sound.at("alert", p, 0.0)
+			"huh":
+				sound.at("huh", p)
+				_bark("huh", e.id)
+			"alert":
+				sound.at("alert", p, 0.0)
+				_bark("alert", e.id)
+			"lost", "calm", "recover": _bark(e.t, e.id)
+			"witness": _bark("witness", e.id, e.body, 0.25)
+			"reel": _bark(e.kind, e.id)
 			"reflex":
 				if state == PLAY and sim.player.alive:
 					reflex = 0.85 * (1 + sim.perk("cold"))
 			"body":
 				hud.toast("A body was found", Hud.BLOOD)
 				sound.at("alert", p, -3.0)
+				_bark("body", e.id, e.body)
+				if e.also >= 0:
+					_bark("body_answer", e.also, e.body, 1.5)
 			"radio":
 				hud.toast("Security is converging on you", Hud.BLOOD)
 				sound.ui("radio")
+				_bark("radio", e.id)
 			"toss": sound.at("toss", p)
 			"coin": sound.at("coin", p)
 			"reload": sound.at("reload", p, 0.0, 0.0)
@@ -1191,6 +1304,7 @@ func _pierce_fx(e: Dictionary, p: Vector2) -> void:
 func _kill_fx(e: Dictionary, p: Vector2) -> void:
 	var g := sim.guards[e.id]
 	_collapse(figures[e.id], g, e)
+	hud.felled()
 	sound.at("body", p)
 	if e.how == "melee":
 		return
@@ -1226,6 +1340,36 @@ func _blow_fx(e: Dictionary, p: Vector2) -> void:
 
 func _flinch_of(id: int, dir: Vector2, power: float) -> void:
 	figures[id].flinch(dir, power)
+
+
+## A guard says something about what just happened, if they have breath to and haven't only just spoken.
+func _bark(what: String, id: int, about := -1, wait := 0.0) -> void:
+	if id < 0:
+		return
+	if wait > 0.0:
+		var n := sim
+		get_tree().create_timer(wait).timeout.connect(func() -> void:
+			if sim == n and state == PLAY:
+				_bark(what, id, about))
+		return
+	var g := sim.guards[id]
+	var mood: int = Story.MOOD.get(what, 1)
+	if not g.alive or g.held or sim.over or hushed.get(id, 0.0) > sim.time and mood < 2:
+		return
+	var d := g.pos.distance_to(sim.player.pos)
+	if d > (20.0 if mood == 2 else 13.0):
+		return
+	# One conversation at a time, unless somebody is shouting.
+	if mood < 2 and hud.overlay.says.size() >= 2 or hud.overlay.says.size() >= 3:
+		return
+	var line := Story.bark(what, g.type, Wardrobe.PARTNERS[partner].model, Story.name_of(about, run_seed) if about >= 0 else "", floor_no)
+	if about >= 0 and sim.guards[about].type == "target":
+		line = Story.bark("alert" if what == "witness" else what, g.type, Wardrobe.PARTNERS[partner].model, "the boss", floor_no)
+	if line == "":
+		return
+	hushed[id] = sim.time + 3.0
+	hud.overlay.say(g, line, mood)
+	sound.say(g.type, id, g.pos, line, mood)
 
 
 ## Say something once per run.
