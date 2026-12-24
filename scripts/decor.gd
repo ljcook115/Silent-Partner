@@ -8,7 +8,6 @@ enum { PAINT, TWO_TONE, VENEER, SLATS, STONE, FABRIC, WAINSCOT, TILE }
 enum { FIELD, SHAPES, SKYLINE, HILLS, BRUSH, BOARD, DIPLOMA, SCREEN, CLOCK, POSTER, WARNING }
 
 const DEEP := 0.02               # thickness of a finish
-const THIN_IN := 0.11            # a drywall face sits this far inside its grid cell
 const DARK := "1b1c1f"
 const WHITE := "d6d3ca"
 
@@ -55,50 +54,6 @@ func build() -> void:
 	_hang_all()
 
 
-## The stretches of solid wall round a room: {axis, side, from, to, thin, face, out}, in cells and metres.
-func _runs(r: Rect2i) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for axis in 2:
-		for side in 2:
-			var edge: int = r.position[1 - axis] - 1 if side == 0 else r.end[1 - axis]
-			var from := -1
-			var kind := -1
-			for i in range(r.position[axis], r.end[axis] + 1):
-				var c := Vector2i.ZERO
-				c[axis] = i
-				c[1 - axis] = edge
-				var t: int = level.type[c.y * level.W + c.x] if i < r.end[axis] and level._inside(c) else -1
-				if t != Level.WALL and t != Level.DRY:
-					t = -1
-				if t == kind:
-					continue
-				if kind >= 0:
-					out.append(_run(r, axis, side, edge, from, i, kind == Level.DRY))
-				from = i
-				kind = t
-	return out
-
-
-func _run(r: Rect2i, axis: int, side: int, edge: int, from: int, to: int, thin: bool) -> Dictionary:
-	var a := from * Level.CELL
-	var b := to * Level.CELL
-	# Where the wall round the corner is thin, this face carries on to meet it.
-	var row: int = r.position[1 - axis] if side == 0 else r.end[1 - axis] - 1
-	for last in 2:
-		var c := Vector2i.ZERO
-		c[axis] = to if last else from - 1
-		c[1 - axis] = row
-		var corner := to == r.end[axis] if last else from == r.position[axis]
-		if corner and level._inside(c) and level.type[c.y * level.W + c.x] == Level.DRY:
-			if last:
-				b += THIN_IN
-			else:
-				a -= THIN_IN
-	var inward := 1.0 if side == 0 else -1.0
-	var face: float = (edge + 1 if side == 0 else edge) * Level.CELL - inward * (THIN_IN if thin else 0.0)
-	return {"axis": axis, "side": side, "row": row, "from": from, "to": to, "a": a, "b": b, "face": face, "out": inward}
-
-
 static func _at(axis: int, along: float, y: float, across: float) -> Vector3:
 	return Vector3(along, y, across) if axis == 0 else Vector3(across, y, along)
 
@@ -109,7 +64,7 @@ static func _size(axis: int, along: float, y: float, across: float) -> Vector3:
 
 func _room(a: Dictionary) -> void:
 	var look: Array = ROOMS[a.kind]
-	var runs := _runs(a.rect)
+	var runs := view.masonry.faces(a.rect)
 	var main: Array = look[0][rng.randi() % look[0].size()]
 	# One feature wall, usually the one facing the camera.
 	var feature: Array = look[1][rng.randi() % look[1].size()] if not look[1].is_empty() else main
@@ -253,7 +208,7 @@ func _plaque(d: Dictionary) -> void:
 			if t != Level.WALL and t != Level.DRY:
 				continue
 			var along: float = d.pos[d.axis] + s * 0.98
-			var face: float = d.pos[1 - d.axis] + out * (0.14 if t == Level.DRY else 0.25)
+			var face: float = d.pos[1 - d.axis] + out * level.face(c, 1 - d.axis)
 			view._box("brass", _at(d.axis, along, 1.52, face + out * 0.006), _size(d.axis, 0.17, 0.12, 0.012))
 			break
 

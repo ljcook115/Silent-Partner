@@ -4,6 +4,8 @@ extends Node3D
 
 const HT := 2.4
 var level: Level
+var masonry: Masonry              # the exact shape of every inside wall
+var tops := {}                    # what a wall is made of -> Array of [Transform3D, how it opens on each side]
 var batches := {}                 # material key -> Array[Transform3D]
 var door_nodes: Array[Array] = []
 var panes := {}                   # Vector2i -> Array[Node3D]
@@ -11,7 +13,6 @@ var windows := {}                 # outer window cell -> pane node
 var plants := {}                  # "kind:variant" -> Array[Transform3D]
 var pieces := {}                  # "prop|room" -> Array of [Transform3D, colour id], see props.gd
 var room := 0                     # the room being furnished
-const THIN := 0.28                # drywall thickness
 var led: StandardMaterial3D
 var pad_mat: StandardMaterial3D
 var screen_mat: StandardMaterial3D
@@ -24,10 +25,9 @@ var skins := {}                   # wall finish key -> Material, added by decor.
 
 # base colour, roughness, metal, glow, surface mode (see shaders/surface.gdshader; -1 = plain)
 static var MATS := {
-	# Wall tops are cut through to show what is inside. Their faces are finished by decor.gd; "core" is what shows at door edges.
-	"dryc": [Color("d8d2c2"), 0.9, 0.0, 0.0, 9], "brickc": [Color("8a402c"), 0.93, 0.0, 0.0, 1], "concc": [Color("8a867e"), 0.9, 0.0, 0.0, 10],
+	# The faces of walls are finished by decor.gd; "core" is what shows at door edges.
 	"core": [Color("c4c0b6"), 0.7, 0.0, 0.0, 0], "ledge": [Color("8b8780"), 0.35, 0.0, 0.0, 0], "brass": [Color("c49a50"), 0.32, 0.55, 0.0, -1],
-	"frame": [Color("16181c"), 0.35, 0.7, 0.0, -1],
+	"frame": [Color("16181c"), 0.35, 0.7, 0.0, -1], "channel": [Color("aebcc4"), 0.25, 0.7, 0.0, -1],
 	"wood": [Color("5a3420"), 0.35, 0.0, 0.0, 4], "pale": [Color("a08c72"), 0.45, 0.0, 0.0, 4], "white": [Color("b9bcc0"), 0.4, 0.0, 0.0, 0],
 	"dark": [Color("17191d"), 0.5, 0.2, 0.0, 0], "leather": [Color("451a15"), 0.38, 0.0, 0.0, 5], "grey": [Color("4b5058"), 0.9, 0.0, 0.0, 8],
 	"steel": [Color("8a9098"), 0.22, 0.9, 0.0, 6], "pot": [Color("2b2825"), 0.5, 0.0, 0.0, 2], "soil": [Color("1c130c"), 1.0, 0.0, 0.0, 0],
@@ -38,8 +38,13 @@ static var MATS := {
 }
 
 
+## Wall tops are cut through to show what is inside: [colour, mode in shaders/wall_top.gdshader]
+const TOPS := {"dry": [Color("d8d2c2"), 9], "brick": [Color("8a402c"), 1], "conc": [Color("8a867e"), 10]}
+
+
 func build(l: Level) -> void:
 	level = l
+	masonry = Masonry.new(l)
 	rng.seed = l.W * 31 + l.areas.size() * 7
 	led = StandardMaterial3D.new()
 	led.emission_enabled = true
@@ -120,6 +125,24 @@ func _flush() -> void:
 			n.material_override = Models.plain(m[0], m[1], m[2], m[3]) if m[4] < 0 else Models.surface(m[4], m[0], m[1], m[2])
 		add_child(n)
 	batches.clear()
+	for kind: String in tops:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = BoxMesh.new()
+		mm.instance_count = tops[kind].size()
+		for i in mm.instance_count:
+			mm.set_instance_transform(i, tops[kind][i][0])
+			mm.set_instance_custom_data(i, tops[kind][i][1])
+		var n := MultiMeshInstance3D.new()
+		n.multimesh = mm
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/wall_top.gdshader")
+		m.set_shader_parameter("tint", TOPS[kind][0])
+		m.set_shader_parameter("mode", TOPS[kind][1])
+		n.material_override = m
+		add_child(n)
+	tops.clear()
 	for key: String in plants:
 		var bits := key.split(":")
 		var mm := MultiMesh.new()
@@ -175,163 +198,96 @@ func _floors() -> void:
 	add.call(Rect2(0, 0, level.W * Level.CELL, level.H * Level.CELL), -0.01, 1, Color("1b1d21"))
 	for a in level.areas:
 		var k: Array = looks[a.kind]
-		add.call(Rect2(Vector2(a.rect.position) * Level.CELL, Vector2(a.rect.size) * Level.CELL), 0.0, k[0], k[1])
+		# Out to the middle of the walls round it, so no strip of another floor shows beside a thin one, and the two
+		# floors either side of a doorway meet under the door.
+		var r: Rect2 = Rect2(Vector2(a.rect.position) * Level.CELL, Vector2(a.rect.size) * Level.CELL).grow(Level.CELL * 0.5)
+		add.call(r, 0.0, k[0], k[1])
 
 
-func _slab(r: Rect2i, h: float, key := "conc") -> void:
-	var a := Vector2(r.position) * Level.CELL
-	var b := Vector2(r.end) * Level.CELL
-	# Carry walls through the sill so they meet the outer glass.
-	if h > 1.0:
-		for axis in 2:
-			var c := r.position
-			c[axis] -= 1
-			if level.type[c.y * level.W + c.x] == Level.WINDOW:
-				a[axis] -= 0.22
-			c = r.end - Vector2i.ONE
-			c[axis] += 1
-			if level.type[c.y * level.W + c.x] == Level.WINDOW:
-				b[axis] += 0.22
-	_wall_box(a, b, h, key)
 
-
-## Plain body, set back by the thickness of the finish that covers it, with a cap showing the structure.
-func _wall_box(a: Vector2, b: Vector2, h: float, key: String) -> void:
-	var s := b - a
-	var c := (a + b) * 0.5
-	if h < 1.0:
-		_box("core", Vector3(c.x, h * 0.5, c.y), Vector3(s.x, h, s.y))
-		_box("ledge", Vector3(c.x, h + 0.015, c.y), Vector3(s.x + 0.05, 0.03, s.y + 0.05))
-		return
-	var in_ := Decor.DEEP * 2.0
-	_box("core", Vector3(c.x, h * 0.5, c.y), Vector3(s.x - in_, h, s.y - in_))
-	# Crossing walls sit at slightly different heights so their tops don't flicker.
-	var lift := 0.015 + (0.0015 if s.y > s.x else 0.0)
-	_box(key + "c", Vector3(c.x, h + lift, c.y), Vector3(s.x + 0.02, 0.03, s.y + 0.02))
-
-
-func _struct(c: Vector2i) -> bool:
-	return level._inside(c) and level.type[c.y * level.W + c.x] in [Level.WALL, Level.GLASS, Level.DRY, Level.WINDOW]
-
-
-## How far a drywall cell's panel reaches from its centre toward `d`.
-func _panel_reach(c: Vector2i, d: Vector2i) -> float:
-	var side := Vector2i(d.y, d.x)
-	var q := c + d
-	if level.type[q.y * level.W + q.x] == Level.WINDOW:
-		return 0.47
-	if _struct(q) or level.door_at[q.y * level.W + q.x] >= 0:
-		return 0.25
-	if _struct(c - d) and not _struct(c + side) and not _struct(c - side):
-		return 0.25
-	return THIN * 0.5
-
-
-## Thin partitions: one panel per straight run, joined at corners.
-func _drywall() -> void:
+## The outer edge of the building: a low sill with a ledge, posts, a top rail, and panes that can be smashed.
+## The four sides share their corner posts, so frame and glass turn each corner without running past it.
+func _windows() -> void:
+	var size := Vector2(level.W, level.H) * Level.CELL
+	const MID := 0.25                # from the edge of the building to the middle of the glass
 	for axis in 2:
-		var d := Vector2i(1, 0) if axis == 0 else Vector2i(0, 1)
-		for j in (level.H if axis == 0 else level.W):
-			var from := -1.0
-			var to := -1.0
-			for i in (level.W if axis == 0 else level.H):
-				var c := Vector2i(i, j) if axis == 0 else Vector2i(j, i)
-				if level.type[c.y * level.W + c.x] != Level.DRY:
-					continue
-				var lo := _panel_reach(c, -d)
-				var hi := _panel_reach(c, d)
-				if lo < 0.2 and hi < 0.2:
-					continue
-				var mid := (i + 0.5) * Level.CELL
-				if from >= 0.0 and mid - lo > to + 0.01:
-					_panel(axis, j, from, to)
-					from = -1.0
-				if from < 0.0:
-					from = mid - lo
-				to = mid + hi
-			if from >= 0.0:
-				_panel(axis, j, from, to)
+		var long := size[axis]
+		for across: float in [MID, size[1 - axis] - MID]:
+			# Two sides run the full length, the other two fit between them.
+			var trim := 0.0 if axis == 0 else Level.CELL
+			_box("core", _at(axis, long * 0.5, 0.2, across), _size(axis, long - trim * 2.0, 0.4, Level.CELL))
+			_box("ledge", _at(axis, long * 0.5, 0.415, across), _size(axis, long - trim * 2.0 + (0.05 if axis == 0 else -0.05), 0.03, Level.CELL + 0.05))
+			_box("frame", _at(axis, long * 0.5, HT, across), _size(axis, long - MID * 2.0 + (0.12 if axis == 0 else -0.12), 0.08, 0.12))
+			_box("frame", _at(axis, long * 0.5, 0.45, across), _size(axis, long - MID * 2.0 + (0.10 if axis == 0 else -0.10), 0.05, 0.10))
+	for x: float in [MID, size.x - MID]:
+		for z: float in [MID, size.y - MID]:
+			_box("frame", Vector3(x, HT * 0.5, z), Vector3(0.12, HT, 0.12))
+	var glass := _glass_material(0.10)
+	for b in level.bays:
+		var first: bool = is_equal_approx(b.from, MID)
+		if not first:
+			_box("frame", _at(b.axis, b.from, HT * 0.5, b.across), Vector3(0.09, HT, 0.09))
+		var m := BoxMesh.new()
+		m.size = _size(b.axis, b.to - b.from - 0.09, HT - 0.45, 0.05)
+		var n := MeshInstance3D.new()
+		n.mesh = m
+		n.material_override = glass
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.position = _at(b.axis, (b.from + b.to) * 0.5, 0.45 + (HT - 0.45) * 0.5, b.across)
+		add_child(n)
+		for c: Vector2i in b.cells:
+			if level.type[c.y * level.W + c.x] == Level.WINDOW:
+				windows[c] = n
 
 
-func _panel(axis: int, j: int, from: float, to: float) -> void:
-	var z := (j + 0.5) * Level.CELL
-	var a := Vector2(from, z - THIN * 0.5)
-	var b := Vector2(to, z + THIN * 0.5)
-	if axis == 1:
-		a = Vector2(a.y, a.x)
-		b = Vector2(b.y, b.x)
-	_wall_box(a, b, HT, "dry")
+static func _at(axis: int, along: float, y: float, across: float) -> Vector3:
+	return Vector3(along, y, across) if axis == 0 else Vector3(across, y, along)
+
+
+static func _size(axis: int, along: float, y: float, across: float) -> Vector3:
+	return Vector3(along, y, across) if axis == 0 else Vector3(across, y, along)
+
+
+## One piece of the top of a wall. `open` is how wide the wall carries on at +x, +z, -x and -z, or 0 where it stops.
+func _top(kind: String, at: Vector3, size: Vector3, open: Color) -> void:
+	if not tops.has(kind):
+		tops[kind] = []
+	tops[kind].append([Transform3D(Basis.from_scale(size), at), open])
 
 
 func _walls() -> void:
-	var W := level.W
-	var H := level.H
-	var used := PackedByteArray()
-	used.resize(W * H)
-	# Outer shell: low sill and two-metre panes that can be smashed. The city is beyond.
-	var glass := _glass_material(0.10)
-	for side: Array in [[Rect2i(0, 0, W, 1), 0], [Rect2i(0, H - 1, W, 1), 0], [Rect2i(0, 1, 1, H - 2), 1], [Rect2i(W - 1, 1, 1, H - 2), 1]]:
-		var r: Rect2i = side[0]
-		var axis: int = side[1]
-		_slab(r, 0.4)
-		var c := (Vector2(r.position) + Vector2(r.size) * 0.5) * Level.CELL
-		var length: float = r.size[axis] * Level.CELL
-		_box("frame", Vector3(c.x, HT, c.y), Vector3(length, 0.08, 0.12) if axis == 0 else Vector3(0.12, 0.08, length))
-		var cells: int = W if axis == 0 else H
-		for k in range(0, cells, 4):
-			var q := r.position
-			q[axis] = k
-			var a := k * Level.CELL
-			var b := minf((k + 4) * Level.CELL, cells * Level.CELL)
-			var post := Vector2(c.x, c.y)
-			post[axis] = a
-			_box("frame", Vector3(post.x, HT * 0.5, post.y), Vector3(0.09, HT, 0.09))
-			var mid := Vector2(c.x, c.y)
-			mid[axis] = (a + b) * 0.5
-			var m := BoxMesh.new()
-			m.size = Vector3(b - a, HT - 0.4, 0.05) if axis == 0 else Vector3(0.05, HT - 0.4, b - a)
-			var n := MeshInstance3D.new()
-			n.mesh = m
-			n.material_override = glass
-			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			n.position = Vector3(mid.x, 0.4 + (HT - 0.4) * 0.5, mid.y)
-			add_child(n)
-			for i in 4:
-				var cell := q
-				cell[axis] = k + i
-				windows[cell] = n
-		for z in range(r.position.y, r.end.y):
-			for x in range(r.position.x, r.end.x):
-				used[z * W + x] = 1
-	# Load-bearing walls, merged into long runs of the same material.
-	for z in H:
-		for x in W:
-			if used[z * W + x] or level.type[z * W + x] != Level.WALL:
-				continue
-			var kind := level.brick[z * W + x]
-			var nx := 1
-			while x + nx < W and not used[z * W + x + nx] and level.type[z * W + x + nx] == Level.WALL and level.brick[z * W + x + nx] == kind:
-				nx += 1
-			var nz := 1
-			while z + nz < H and not used[(z + nz) * W + x] and level.type[(z + nz) * W + x] == Level.WALL and level.brick[(z + nz) * W + x] == kind:
-				nz += 1
-			var r := Rect2i(x, z, nx, 1) if nx >= nz else Rect2i(x, z, 1, nz)
-			for j in range(r.position.y, r.end.y):
-				for i in range(r.position.x, r.end.x):
-					used[j * W + i] = 1
-			_slab(r, HT, "brick" if kind else "conc")
-	_drywall()
+	_windows()
+	var deep := Decor.DEEP
+	const LIP := 0.01                # the top hides the edge of the finish below it
+	for w in masonry.strips:
+		var mid: float = (w.from + w.to) * 0.5
+		var long: float = w.to - w.from
+		# The body is set back by the finish that covers it, and runs on into the joints at either end.
+		var a: float = w.from - (0.0 if w.shut[0] else 0.06)
+		var b: float = w.to + (0.0 if w.shut[1] else 0.06)
+		_box("core", _at(w.axis, (a + b) * 0.5, HT * 0.5, w.mid), _size(w.axis, b - a, HT, (w.half - deep) * 2.0))
+		var ends := [0.0 if w.shut[1] else 9.0, 0.0 if w.shut[0] else 9.0]
+		_top(w.kind, _at(w.axis, mid, HT + 0.015, w.mid), _size(w.axis, long, 0.03, (w.half + LIP) * 2.0), Color(ends[0], 0, ends[1], 0) if w.axis == 0 else Color(0, ends[0], 0, ends[1]))
+	for q in masonry.joints:
+		var lo := Vector2.ZERO
+		var hi := Vector2.ZERO
+		for axis in 2:
+			hi[axis] = q.half[axis] + (LIP if q.arms[axis] == 0.0 else 0.0)
+			lo[axis] = -q.half[axis] - (LIP if q.arms[axis + 2] == 0.0 else 0.0)
+		var c: Vector2 = q.at + (lo + hi) * 0.5
+		_box("core", Vector3(q.at.x, HT * 0.5, q.at.y), Vector3((q.half.x - deep) * 2.0, HT, (q.half.y - deep) * 2.0))
+		_top(q.kind, Vector3(c.x, HT + 0.015, c.y), Vector3(hi.x - lo.x, 0.03, hi.y - lo.y), Color(q.arms[0], q.arms[1], q.arms[2], q.arms[3]))
 	# Interior glass, one pane per cell so each can shatter.
 	var pane_mat := _glass_material(0.16)
-	for z in H:
-		for x in W:
-			if level.type[z * W + x] != Level.GLASS:
+	for z in level.H:
+		for x in level.W:
+			if level.type[z * level.W + x] != Level.GLASS:
 				continue
-			var along_x: bool = _struct(Vector2i(x - 1, z)) and _struct(Vector2i(x + 1, z))
+			var axis := 0 if level.line[0][z * level.W + x] > 0 else 1
 			var c := level.center(Vector2i(x, z))
-			var m := BoxMesh.new()
-			m.size = Vector3(0.5, HT - 0.1, 0.05) if along_x else Vector3(0.05, HT - 0.1, 0.5)
 			var n := MeshInstance3D.new()
+			var m := BoxMesh.new()
+			m.size = _size(axis, 0.5, HT - 0.1, 0.05)
 			n.mesh = m
 			n.material_override = pane_mat
 			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -339,13 +295,18 @@ func _walls() -> void:
 			add_child(n)
 			var rail := MeshInstance3D.new()
 			var rm := BoxMesh.new()
-			rm.size = Vector3(0.5, 0.06, 0.1) if along_x else Vector3(0.1, 0.06, 0.5)
+			rm.size = _size(axis, 0.5, 0.06, 0.1)
 			rail.mesh = rm
 			rail.material_override = Models.plain(Color("aebcc4"), 0.2, 0.9, 0.12)
 			rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			rail.position = Vector3(c.x, HT - 0.03, c.y)
 			add_child(rail)
 			panes[Vector2i(x, z)] = [n, rail]
+			# A slim channel where the glass meets the wall it is set into.
+			for way: int in [-1, 1]:
+				var q := Vector2i(x, z) + Masonry.WAYS[axis] * way
+				if masonry.solid(q):
+					_box("channel", _at(axis, c[axis] + way * 0.235, HT * 0.5, c[1 - axis]), _size(axis, 0.03, HT, 0.09))
 	_led_strips()
 
 
@@ -368,29 +329,19 @@ func _led_strips() -> void:
 		for axis in 2:
 			for side in 2:
 				var edge: int = r.position[1 - axis] - 1 if side == 0 else r.end[1 - axis]
-				var run := 0
-				var thin := false
+				var row: int = edge + 1 if side == 0 else edge - 1
+				var from := -1
 				for i in range(r.position[axis], r.end[axis] + 1):
-					var c := Vector2i.ZERO
-					c[axis] = i
-					c[1 - axis] = edge
-					var solid: bool = i < r.end[axis] and level._inside(c) and level.type[c.y * level.W + c.x] in [Level.WALL, Level.GLASS, Level.DRY]
-					var slim: bool = solid and level.type[c.y * level.W + c.x] == Level.DRY
-					if solid and (run == 0 or slim == thin):
-						thin = slim
-						run += 1
-						continue
-					if run > 0:
-						var length := run * Level.CELL
-						var mid := (i - run * 0.5) * Level.CELL
-						var gap := 0.02 - (0.11 if thin else 0.0)
-						var off: float = (edge + 1) * Level.CELL + gap if side == 0 else edge * Level.CELL - gap
-						if axis == 0:
-							_box("led", Vector3(mid, 0.05, off), Vector3(length, 0.05, 0.035))
-						else:
-							_box("led", Vector3(off, 0.05, mid), Vector3(0.035, 0.05, length))
-					run = 1 if solid else 0
-					thin = slim
+					var c := Masonry.cell(axis, i, edge)
+					var on: bool = i < r.end[axis] and level.part_of_wall(c) and not level.ways.has(c)
+					if on and from < 0:
+						from = i
+					elif not on and from >= 0:
+						var reach := masonry.span(axis, from, i, edge, row)
+						var out := 1.0 if side == 0 else -1.0
+						var at := (edge + 0.5) * Level.CELL + out * (masonry.half(Masonry.cell(axis, from, edge), axis) + 0.018)
+						_box("led", _at(axis, (reach.x + reach.y) * 0.5, 0.05, at), _size(axis, reach.y - reach.x, 0.05, 0.035))
+						from = -1
 
 
 func _doors() -> void:

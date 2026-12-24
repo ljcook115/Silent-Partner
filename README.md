@@ -7,7 +7,8 @@ Top-down 3D stealth action in Godot 4.8. Double-click `Play.cmd` to play, or imp
 | File | What it does |
 | --- | --- |
 | `scripts/sim.gd` | All rules: player, guards, combat, accuracy, cover, vaulting, perks. Tuning numbers are at the top |
-| `scripts/level.gd` | Random floor generator, wall materials, line of sight, pathfinding |
+| `scripts/level.gd` | Random floor generator, wall materials, window panes, line of sight, pathfinding |
+| `scripts/masonry.gd` | The exact shape of every inside wall: where it starts, stops and turns, so nothing sticks out at a corner |
 | `scripts/main.gd` | Game flow, input, camera, effects. Turns rule events into animation, ragdolls and sound |
 | `scripts/figure.gd` | Character animation: foot planting, arms, finger poses, hands on other people, rolling, vaulting, weapons in hand and their attachments |
 | `scripts/moves.gd` | Fight choreography: strikes, finishers, chokes, neck snaps, bat swings and how people reel, as keyed poses |
@@ -60,7 +61,7 @@ The `.blend` files are for looking at. Changes made in them are not read back in
 
 | Command | Checks |
 | --- | --- |
-| `tests/run.ps1` | Rules, floor generation, and bots that play random floors |
+| `tests/run.ps1` | Rules, floor generation, how walls and windows join on 120 floors, and bots that play random floors |
 | `tests/keys.gd` | Real keyboard and mouse input, the lift phone, and that the camera stays on a finisher |
 | `tests/lighting.gd` | The lighting window, and that every control changes the picture |
 | `tests/ui.gd` | Every screen and upgrade card, in each of the three interfaces: no text leaves its box |
@@ -69,6 +70,7 @@ The `.blend` files are for looking at. Changes made in them are not read back in
 | `tests/drops.gd` | Everyone drops their own gun when they die, and guards' guns can be picked up |
 | `tests/sound.gd` | Records the game's output and checks the balance |
 | `tests/guns.gd` | Renders each gun from four sides |
+| `tests/walls.gd` | Draws whole floors from above, and close-ups of the places where walls meet |
 | `tests/portrait.gd` | Renders characters up close in a studio |
 | `tests/demo.gd` | Plays the game in a window and saves screenshots and frame times |
 

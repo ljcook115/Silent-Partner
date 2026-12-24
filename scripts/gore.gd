@@ -184,7 +184,7 @@ func _land(p: Vector3, q: Vector3, v: Vector3, size: float) -> bool:
 		var was := level.cell_of(Vector2(p.x, p.z))
 		var n := Vector3(-signf(v.x), 0, 0) if was.x != c.x and (was.y == c.y or absf(v.x) > absf(v.z)) else Vector3(0, 0, -signf(v.z))
 		var mid := level.center(c)
-		var half := 0.045 if door else 0.14 if t == Level.DRY else 0.03 if t in [Level.GLASS, Level.WINDOW] and q.y > 0.4 else 0.25
+		var half := 0.045 if door else level.face(c, 0 if n.x != 0.0 else 1) if t in [Level.WALL, Level.DRY] else 0.03 if t in [Level.GLASS, Level.WINDOW] and q.y > 0.4 else 0.25
 		var at := q
 		if n.x != 0.0:
 			at.x = mid.x + n.x * half

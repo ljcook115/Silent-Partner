@@ -326,10 +326,12 @@ func tension() -> int:
 ## A random spot in the room that is not on top of, or in plain view of, the player's lift.
 func _safe_point(area: int) -> Vector2:
 	var best := Vector2.ZERO
-	var bd := -1.0
-	for i in 12:
+	var bd := -1e9
+	for i in 16:
 		var q := level.random_point(area)
 		var d := q.distance_to(level.start) + (0.0 if level.los(q, level.start, Level.SEE_OVER) else 5.0)
+		if q.distance_to(level.start) < 6.0:
+			d -= 50.0    # a wall between you doesn't make next door a fair place to start: only the far end will do
 		if d > 14.0:
 			return q
 		if d > bd:
@@ -360,7 +362,7 @@ func _populate() -> void:
 	var far: Array[int] = []
 	for a in level.areas:
 		var c: Vector2 = level.center(level.nearest_nav(level.center(a.rect.get_center())))
-		if a.id != level.start_area and level.reach[level.idx(c)] * Level.CELL > 11.0 and not level.los(c, level.start, Level.SEE_OVER):
+		if a.id != level.start_area and level.reach[level.idx(c)] * Level.CELL > 11.0 and c.distance_to(level.start) > 7.5 and not level.los(c, level.start, Level.SEE_OVER):
 			far.append(a.id)
 	if far.is_empty():
 		far.append(level.exit_area)
@@ -1227,7 +1229,7 @@ func _update_bullets(dt: float) -> void:
 					var kind := "door" if door else "dry"
 					var mid := level.center(c)
 					var face := b.pos
-					var half := 0.045 if door else 0.14
+					var half := 0.045 if door else level.face(c, 0 if normal.x != 0.0 else 1)
 					if normal.x != 0.0:
 						face.x = mid.x + normal.x * half
 					else:

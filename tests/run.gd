@@ -18,6 +18,7 @@ func _process(_dt: float) -> bool:
 	var shard := int(args[1]) if args.size() > 1 else 0
 	match part:
 		"gen": _gen(shard)
+		"walls": _walls(shard)
 		"idle": _idle(shard)
 		"bot": _bots(shard)
 		"rules": _rules()
@@ -51,6 +52,155 @@ func _gen(shard: int) -> void:
 			check(not s.need_intel or Story.floor_info(n, i).has("file"), "floor %d names its file" % n)
 			check(g.pos.distance_to(lv.start) > 5.0, "guard not on spawn %d (%.1f)" % [i, g.pos.distance_to(lv.start)])
 	print("60 floors, avg %.1f areas, %.0f ms each" % [rooms / 60.0, (Time.get_ticks_msec() - t0) / 60.0])
+
+
+## Measures every place where walls meet: nothing may overlap, stick out, leave a gap or go unfinished.
+func _walls(shard: int) -> void:
+	var tally := {"floors": 0, "joints": 0, "corners": 0, "near misses": 0, "dry": 0.0, "all": 0.0}
+	for i in range(shard * 60, shard * 60 + 60):
+		var n := 1 + i % 10
+		var l := Level.generate(1000 + i * 31, n)
+		var m := Masonry.new(l)
+		var where := "seed %d floor %d" % [1000 + i * 31, n]
+		tally.floors += 1
+		# Every piece of wall as a rectangle seen from above.
+		var bits: Array[Rect2] = []
+		for w in m.strips:
+			var a := Vector2(w.from, w.mid - w.half)
+			var b := Vector2(w.to, w.mid + w.half)
+			bits.append(Rect2(a, b - a) if w.axis == 0 else Rect2(a.y, a.x, b.y - a.y, b.x - a.x))
+			tally.all += w.to - w.from
+			tally.dry += w.to - w.from if w.kind == "dry" else 0.0
+		for q in m.joints:
+			bits.append(Rect2(q.at - q.half, q.half * 2.0))
+		# Looked up by the half-metre square they touch, or this would take minutes.
+		var map := {}
+		for k in bits.size():
+			var r := bits[k].grow(0.05)
+			for z in range(int(r.position.y / 0.5), int(r.end.y / 0.5) + 1):
+				for x in range(int(r.position.x / 0.5), int(r.end.x / 0.5) + 1):
+					var c := Vector2i(x, z)
+					if not map.has(c):
+						map[c] = []
+					map[c].append(k)
+		var covered := func(p: Vector2) -> bool:
+			return map.get(Vector2i(int(p.x / 0.5), int(p.y / 0.5)), []).any(func(k: int) -> bool: return bits[k].has_point(p))
+		var over := 0
+		for c: Vector2i in map:
+			var here: Array = map[c]
+			for x in here.size():
+				for y in range(x + 1, here.size()):
+					var both := bits[here[x]].intersection(bits[here[y]])
+					over += int(both.size.x > 0.002 and both.size.y > 0.002)
+		check(over == 0, "%s: %d pieces of wall overlap" % [where, over])
+		var out := 0
+		var gaps := 0
+		for q in m.joints:
+			tally.joints += 1
+			tally.corners += int(q.arms.count(0.0) == 2)
+			for d in 4:
+				var way := Vector2(Masonry.WAYS[d])
+				var reach: float = q.half[d % 2]
+				for t: float in [-0.9, -0.5, 0.0, 0.5, 0.9]:
+					var side := way.orthogonal() * float(q.half[1 - d % 2]) * t
+					if q.arms[d] == 0.0:
+						out += int(covered.call(q.at + way * (reach + 0.015) + side))
+				if q.arms[d] > 0.0:
+					# Glass and doorways may start right here, but a solid wall must carry on without a break.
+					var next: Vector2i = l.cell_of(q.at) + Masonry.WAYS[d]
+					if m.solid(next):
+						gaps += int(not covered.call(q.at + way * (reach + 0.004)))
+		check(out == 0, "%s: a wall sticks out past a corner in %d places" % [where, out])
+		check(gaps == 0, "%s: %d gaps between a joint and its walls" % [where, gaps])
+		var holes := 0
+		for z in range(1, l.H - 1):
+			for x in range(1, l.W - 1):
+				holes += int(m.solid(Vector2i(x, z)) and not covered.call(l.center(Vector2i(x, z))))
+		check(holes == 0, "%s: %d wall cells with no wall drawn" % [where, holes])
+		# A straight wall keeps its thickness, except across another wall.
+		var steps := 0
+		for q in m.joints:
+			for axis in 2:
+				var a: float = q.arms[axis]
+				var b: float = q.arms[axis + 2]
+				if a > 0.0 and b > 0.0 and a != b:
+					steps += int(q.arms[1 - axis] == 0.0 or q.arms[3 - axis] == 0.0)
+		check(steps == 0, "%s: a wall changes thickness %d times part of the way along" % [where, steps])
+		# Every face that shows is finished, right up to where the wall ends.
+		var faces := []
+		for a in l.areas:
+			faces += m.faces(a.rect)
+		var bare := 0
+		for w in m.strips:
+			for s: float in [-1.0, 1.0]:
+				var at: float = w.mid + s * w.half
+				for t: float in [w.from + 0.004, (w.from + w.to) * 0.5, w.to - 0.004]:
+					bare += int(not faces.any(func(g: Dictionary) -> bool: return g.axis == w.axis and g.out == s and absf(g.face - at) < 0.002 and t > g.a - 0.006 and t < g.b + 0.006))
+		for q in m.joints:
+			for d in 4:
+				if q.arms[d] > 0.0 or q.arms.count(0.0) == 4:
+					continue
+				var axis := 1 - d % 2
+				var s := 1.0 if d < 2 else -1.0
+				var at: float = q.at[1 - axis] + s * q.half[1 - axis]
+				for t: float in [q.at[axis] - q.half[axis] + 0.004, q.at[axis] + q.half[axis] - 0.004]:
+					bare += int(not faces.any(func(g: Dictionary) -> bool: return g.axis == axis and g.out == s and absf(g.face - at) < 0.002 and t > g.a - 0.006 and t < g.b + 0.006))
+		check(bare == 0, "%s: %d places where a wall has no finish on it" % [where, bare])
+		# Bullet holes and blood go where Level.face says the surface is, so it has to be the surface that is drawn.
+		var adrift := 0
+		for g: Dictionary in faces:
+			for k in range(g.from, g.to):
+				var c := Masonry.cell(g.axis, k, g.row - int(g.out))
+				adrift += int(absf(l.center(c)[1 - g.axis] + g.out * l.face(c, 1 - g.axis) - g.face) > 0.002)
+		check(adrift == 0, "%s: bullet holes would float off the wall in %d cells" % [where, adrift])
+		_panes(l, m, where)
+		tally["near misses"] += _near_misses(l)
+	var dry: float = tally.dry / tally.all
+	print("%d floors, %d joints of which %d corners, %d near misses, %d%% drywall" % [tally.floors, tally.joints, tally.corners, tally["near misses"], roundi(dry * 100.0)])
+	check(tally["near misses"] == 0, "partitions line up or keep their distance (%d don't)" % tally["near misses"])
+	check(dry > 0.25 and dry < 0.55, "a fair share of walls can be shot through (%.2f)" % dry)
+
+
+## The outer glass runs unbroken round all four sides, with a post wherever an inside wall arrives.
+func _panes(l: Level, m: Masonry, where: String) -> void:
+	var size := Vector2(l.W, l.H) * Level.CELL
+	for axis in 2:
+		for across: float in [0.25, size[1 - axis] - 0.25]:
+			var at := 0.25
+			var posts := []
+			for b in l.bays:
+				if b.axis == axis and is_equal_approx(b.across, across):
+					check(is_equal_approx(b.from, at), "%s: a window starts where the last one stopped" % where)
+					check(b.to - b.from > 0.95 and b.to - b.from < 3.05, "%s: windows are a sensible width (%.2f m)" % [where, b.to - b.from])
+					posts.append(b.from)
+					at = b.to
+			check(is_equal_approx(at, size[axis] - 0.25), "%s: the windows meet at the corner of the building" % where)
+			for w in m.strips:
+				if w.axis != axis and (absf(w.from - (across + 0.03)) < 0.01 or absf(w.to - (across - 0.03)) < 0.01):
+					check(posts.any(func(p: float) -> bool: return is_equal_approx(p, w.mid)), "%s: an inside wall meets the glass at a post" % where)
+	for z in l.H:
+		for x in l.W:
+			if l.type[z * l.W + x] == Level.WINDOW:
+				check(l.bay_at.has(Vector2i(x, z)), "%s: every window cell belongs to a pane" % where)
+
+
+## Partitions either side of a wall that miss each other by a step or two.
+func _near_misses(l: Level) -> int:
+	var count := 0
+	var on := func(x: int, z: int) -> bool: return l.part_of_wall(Vector2i(x, z))
+	for z in range(2, l.H - 2):
+		for x in range(2, l.W - 5):
+			if on.call(x, z):
+				for k in range(1, 4):
+					for s: int in [-1, 1]:
+						count += int(on.call(x, z + s) and not on.call(x, z - s) and on.call(x + k, z) and on.call(x + k, z - s) and not on.call(x + k, z + s))
+	for x in range(2, l.W - 2):
+		for z in range(2, l.H - 5):
+			if on.call(x, z):
+				for k in range(1, 4):
+					for s: int in [-1, 1]:
+						count += int(on.call(x + s, z) and not on.call(x - s, z) and on.call(x, z + k) and on.call(x - s, z + k) and not on.call(x + s, z + k))
+	return count
 
 
 func _idle(shard: int) -> void:
@@ -539,8 +689,12 @@ func _rules() -> void:
 	s = _arena("guard", Vector2(17, 17), 0.0)
 	for z in range(1, 39):
 		s.level.type[z * 40 + 39] = Level.WINDOW
+	s.level._make_bays()
 	ev = _run(s, 0.8, {"aim": Vector2(30, 10)}, {"fire": true})
-	check("window" in ev and s.level.broken.size() == 4, "bullets smash outer windows")
+	var pane := {}
+	for i: int in s.level.broken:
+		pane[s.level.bay_at[Vector2i(i % 40, i / 40)]] = true
+	check("window" in ev and pane.size() == 1 and s.level.broken.size() == s.level.bays[pane.keys()[0]].cells.size(), "a bullet smashes one whole outer window")
 	var pts: Array[Vector3] = []
 	var f := Figure.new("guard")
 	root.add_child(f)

@@ -3,7 +3,7 @@
 # fails to compile would otherwise run no checks and look clean.
 $root = Split-Path $PSScriptRoot
 $g = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine*\*_console.exe" | Select-Object -First 1).FullName
-$shards = 'rules 0','gen 0','gen 1','idle 0','idle 1','idle 2','bot 0','bot 1','bot 2','bot 3'
+$shards = 'rules 0','gen 0','gen 1','walls 0','walls 1','idle 0','idle 1','idle 2','bot 0','bot 1','bot 2','bot 3'
 $jobs = foreach ($s in $shards) {
   $p, $n = $s -split ' '
   Start-Job -Name $s -ArgumentList $g, $root, $p, $n {

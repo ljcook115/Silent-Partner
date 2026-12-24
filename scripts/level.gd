@@ -14,6 +14,10 @@ const SEE_OVER := (1 << WALL) | (1 << TALL) | (1 << DRY)
 const SEE_CROUCHED := SEE_OVER | (1 << LOW)
 const STOP_BULLET := SEE_OVER | (1 << GLASS)
 const HARD := (1 << WALL) | (1 << TALL)      # what a bullet cannot punch through
+## Half the thickness of each kind of wall: none, drywall, concrete, brick.
+const HALF := [0.25, 0.14, 0.25, 0.25]
+## The chance that a wall between rooms, and one along a hallway, is drywall.
+const DRY_ODDS := Vector2(0.80, 0.66)
 
 var W := 0
 var H := 0
@@ -21,7 +25,12 @@ var type := PackedByteArray()
 var area_at := PackedInt32Array()
 var door_at := PackedInt32Array()
 var reserved := PackedByteArray()
-var brick := PackedByteArray()       # solid walls: 1 = brick, 0 = concrete
+## What the wall lying along x, and the one lying along z, is made of at each cell: an index into HALF, 0 for none.
+## A wall keeps one material from end to end, so its thickness never changes part of the way along.
+var line: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray()]
+var ways := {}                       # doorway cells, with or without a door in them
+var bays: Array[Dictionary] = []     # outer window panes: {axis, across, from, to, cells}, in metres
+var bay_at := {}                     # shell cell -> index into bays
 var nav := PackedByteArray()
 var reach := PackedInt32Array()      # walking distance in cells from the start
 var areas: Array[Dictionary] = []    # {id, rect, kind, corridor, lit}
@@ -58,7 +67,9 @@ func _build(s: int, n: int) -> bool:
 	area_at.resize(W * H); area_at.fill(-1)
 	door_at.resize(W * H); door_at.fill(-1)
 	reserved.resize(W * H); reserved.fill(0)
-	brick.resize(W * H); brick.fill(0)
+	for a in 2:
+		line[a].resize(W * H)
+		line[a].fill(0)
 	nav.resize(W * H); nav.fill(0)
 	_split_corridor(Rect2i(1, 1, W - 2, H - 2), 0, -1)
 	var edges := _find_edges()
@@ -67,7 +78,8 @@ func _build(s: int, n: int) -> bool:
 	if not _pick_rooms():
 		return false
 	_make_glass(edges)
-	_make_materials(edges)
+	_make_materials()
+	_make_bays()
 	for a in areas:
 		_furnish(a)
 	_place_lamps()
@@ -141,8 +153,8 @@ func _split_corridor(r: Rect2i, depth: int, parent_axis: int) -> void:
 func _split_rooms(r: Rect2i) -> void:
 	var axis := 0 if r.size.x >= r.size.y else 1
 	var length: int = r.size[axis]
-	if length > 26 or (length >= 19 and rng.randf() < 0.6):
-		var c := rng.randi_range(9, length - 10)
+	var c := _split_at(r, axis, length) if length > 26 or (length >= 19 and rng.randf() < 0.6) else -1
+	if c >= 0:
 		var a := r
 		a.size[axis] = c
 		var b := r
@@ -152,6 +164,36 @@ func _split_rooms(r: Rect2i) -> void:
 		_split_rooms(b)
 	else:
 		_carve(r, false)
+
+
+## Where to put a partition across a block of rooms. A partition that lands a step or two away from one on the far
+## side of the same wall looks like a mistake, so those places are passed over. A block with nowhere good to divide it
+## stays one room, and gets -1.
+func _split_at(r: Rect2i, axis: int, length: int) -> int:
+	var best: Array[int] = []
+	var least := 1e9
+	for c in range(9, length - 9):
+		var bad := 0.0
+		for beyond: int in [r.position[1 - axis] - 2, r.end[1 - axis] + 1]:
+			for k in range(-3, 4):
+				if _partition(axis, r.position[axis] + c + k, beyond):
+					bad += 1.0 if k == 0 else 10.0 - absi(k)
+		if bad < least:
+			least = bad
+			best.clear()
+		if bad == least:
+			best.append(c)
+	if least > 5.0 and length <= 26:
+		return -1
+	return best[rng.randi_range(0, best.size() - 1)]
+
+
+## True if a wall between two finished rooms crosses this row.
+func _partition(axis: int, along: int, across: int) -> bool:
+	var at := func(i: int) -> int:
+		var q := Vector2i(i, across) if axis == 0 else Vector2i(across, i)
+		return area_at[_ci(q)] if _inside(q) else -1
+	return at.call(along) < 0 and at.call(along - 1) >= 0 and at.call(along + 1) >= 0
 
 
 ## Wall cells that separate two areas, grouped by the pair they separate.
@@ -218,6 +260,7 @@ func _try_door(key: Vector3i, cells: Array) -> bool:
 	for k in range(-1, 2):
 		var d: Vector2i = c + step * k
 		type[d.y * W + d.x] = FLOOR
+		ways[d] = true
 		if hinged:
 			door_at[d.y * W + d.x] = doors.size()
 	# Keep the space in front of doorways clear of furniture.
@@ -317,40 +360,40 @@ func _make_glass(edges: Dictionary) -> void:
 				type[_ci(c)] = GLASS
 
 
+## The outer ring of cells, which is all window.
+func shell(c: Vector2i) -> bool:
+	return c.x == 0 or c.y == 0 or c.x == W - 1 or c.y == H - 1
+
+
+## Inside walls, with the glass and the doorways in them.
+func part_of_wall(c: Vector2i) -> bool:
+	return _inside(c) and not shell(c) and (type[_ci(c)] in [WALL, DRY, GLASS] or ways.has(c))
+
+
 ## Drywall partitions can be shot through; brick and concrete cannot. The outer shell is all window.
-func _make_materials(edges: Dictionary) -> void:
-	for key: Vector3i in edges:
-		var a: Dictionary = areas[key.x]
-		var b: Dictionary = areas[key.y]
-		var odds := 0.5 if a.corridor != b.corridor else 0.78
-		if a.kind in ["lift", "server"] or b.kind in ["lift", "server"]:
-			odds = 0.0
-		var dry := rng.randf() < odds
-		var red := 1 if rng.randf() < 0.6 else 0
-		for c: Vector2i in edges[key]:
-			if type[_ci(c)] == WALL:
-				if dry:
-					type[_ci(c)] = DRY
-				brick[_ci(c)] = red
-	# Corners belong to whatever meets there.
+func _make_materials() -> void:
+	for axis in 2:
+		var step := Vector2i(1, 0) if axis == 0 else Vector2i(0, 1)
+		var side := Vector2i(step.y, step.x)
+		for j in range(1, (H if axis == 0 else W) - 1):
+			var run: Array[Vector2i] = []
+			for i in range(1, W if axis == 0 else H):
+				var c := step * i + side * j
+				if part_of_wall(c):
+					run.append(c)
+					# Where four walls meet, the two halves are separate walls and may differ.
+					if axis == 0 and run.size() > 1 and part_of_wall(c + step) and part_of_wall(c + side) and part_of_wall(c - side):
+						_make_line(axis, run)
+						run = [c]
+					continue
+				_make_line(axis, run)
+				run = []
+	# A cell stops bullets if any wall through it does.
 	for z in range(1, H - 1):
 		for x in range(1, W - 1):
 			var i := z * W + x
-			if type[i] != WALL:
-				continue
-			var solid := 0
-			var thin := 0
-			var red := 0
-			for o: int in [1, -1, W, -W]:
-				if type[i + o] == WALL:
-					solid += 1
-					red += brick[i + o]
-				elif type[i + o] == DRY:
-					thin += 1
-			if thin > 0 and solid == 0:
+			if type[i] == WALL and maxi(line[0][i], line[1][i]) == 1:
 				type[i] = DRY
-			elif red > 0:
-				brick[i] = 1
 	for x in range(1, W - 1):
 		type[x] = WINDOW
 		type[(H - 1) * W + x] = WINDOW
@@ -359,20 +402,73 @@ func _make_materials(edges: Dictionary) -> void:
 		type[z * W + W - 1] = WINDOW
 
 
-## Smash the two-metre outer pane that contains a cell.
+## Picks what one whole wall is made of. Lifts and server rooms are always behind something solid.
+func _make_line(axis: int, cells: Array[Vector2i]) -> void:
+	if cells.size() < 2:
+		return
+	var side := Vector2i(0, 1) if axis == 0 else Vector2i(1, 0)
+	var hall := 0
+	var strong := false
+	for c in cells:
+		for q: Vector2i in [c + side, c - side]:
+			var a := area_at[_ci(q)] if _inside(q) else -1
+			if a >= 0:
+				hall += int(areas[a].corridor)
+				strong = strong or areas[a].kind in ["lift", "server"]
+	var odds := lerpf(DRY_ODDS.x, DRY_ODDS.y, clampf(float(hall) / cells.size(), 0.0, 1.0))
+	var kind := 1 if not strong and rng.randf() < odds else 3 if rng.randf() < 0.6 else 2
+	for c in cells:
+		line[axis][_ci(c)] = maxi(line[axis][_ci(c)], kind)
+
+
+## Splits each side of the building into even panes, with a post wherever an inside wall arrives.
+func _make_bays() -> void:
+	for axis in 2:
+		var n := W if axis == 0 else H
+		for far in 2:
+			var across := (H if axis == 0 else W) - 1 if far else 0
+			var row := across - 1 if far else 1
+			var posts := [0.25]
+			for i in range(1, n - 1):
+				var c := Vector2i(i, row) if axis == 0 else Vector2i(row, i)
+				if type[_ci(c)] in [WALL, DRY] and line[1 - axis][_ci(c)] > 0:
+					posts.append((i + 0.5) * CELL)
+			posts.append(n * CELL - 0.25)
+			for k in posts.size() - 1:
+				var from: float = posts[k]
+				var length: float = posts[k + 1] - from
+				var panes := maxi(1, roundi(length / 2.0))
+				for p in panes:
+					bays.append({"axis": axis, "across": (across + 0.5) * CELL, "from": from + length * p / panes, "to": from + length * (p + 1) / panes, "cells": []})
+			var b := bays.size() - 1
+			for i in range(n - 1, -1, -1):
+				while b > 0 and bays[b].axis == axis and bays[b].from > (i + 0.5) * CELL and bays[b - 1].axis == axis and is_equal_approx(bays[b - 1].across, bays[b].across):
+					b -= 1
+				var c := Vector2i(i, across) if axis == 0 else Vector2i(across, i)
+				bays[b].cells.append(c)
+				if type[_ci(c)] == WINDOW:
+					bay_at[c] = b
+
+
+## Smash the outer pane that contains a cell.
 func break_window(c: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	if type[_ci(c)] != WINDOW or broken.has(_ci(c)):
 		return out
-	var along := 0 if c.y == 0 or c.y == H - 1 else 1
-	var first := (c[along] / 4) * 4
-	for k in 4:
-		var q := c
-		q[along] = first + k
-		if _inside(q) and type[_ci(q)] == WINDOW:
+	for q: Vector2i in bays[bay_at[c]].cells if bay_at.has(c) else [c]:
+		if type[_ci(q)] == WINDOW:
 			broken[_ci(q)] = true
 			out.append(q)
 	return out
+
+
+## How far a wall's face is from the middle of a cell. axis 0 is a face looking along x, 1 along z.
+func face(c: Vector2i, axis: int) -> float:
+	var i := _ci(c)
+	var made: PackedByteArray = line[1 - axis]
+	if made.size() > i and made[i] > 0:
+		return HALF[made[i]]
+	return HALF[1] if type[i] == DRY and made.is_empty() else HALF[0]
 
 
 func _doors_of(id: int) -> Array:

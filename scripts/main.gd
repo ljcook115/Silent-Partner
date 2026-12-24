@@ -1111,10 +1111,12 @@ func _ring(at: Vector2, r: float) -> void:
 
 ## Put a point on the face of the wall it is nearest to.
 func _on_face(p: Vector2, normal: Vector2) -> Vector2:
-	if normal.x != 0.0:
-		p.x = roundf(p.x / Level.CELL) * Level.CELL
+	var axis := 0 if normal.x != 0.0 else 1
+	var c := sim.level.cell_of(p - normal * 0.2)
+	if sim.level.type[sim.level.idx(sim.level.center(c))] in [Level.WALL, Level.DRY]:
+		p[axis] = sim.level.center(c)[axis] + normal[axis] * sim.level.face(c, axis)
 	else:
-		p.y = roundf(p.y / Level.CELL) * Level.CELL
+		p[axis] = roundf(p[axis] / Level.CELL) * Level.CELL
 	return p
 
 
