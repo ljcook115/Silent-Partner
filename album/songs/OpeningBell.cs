@@ -18,7 +18,7 @@ public static class OpeningBell {
 
     static bool In(int bar, int from, int to) { return bar >= from && bar < to; }
     // Chord notes just under a melody note, the way an organist fills out a tune with one hand.
-    static List<int> Under(int top, int key, int[] chord, int count) { List<int> l = new List<int>(); for (int n = top - 3; n > top - 20 && l.Count < count; n--) foreach (int c in chord) if (((n - key - c) % 12 + 12) % 12 == 0) { l.Add(n); n -= 2; break; } return l; }
+    public static List<int> Under(int top, int key, int[] chord, int count) { List<int> l = new List<int>(); for (int n = top - 3; n > top - 20 && l.Count < count; n--) foreach (int c in chord) if (((n - key - c) % 12 + 12) % 12 == 0) { l.Add(n); n -= 2; break; } return l; }
     static void Hook(List<Note> to, int bar, int key, int octave, int fill, double vel) {
         double[] at = { 0, 3, 6, 9 }, len = { 2.6, 2.6, 2.6, 8 };
         for (int p = 0; p < 4; p++) for (int i = 0; i < 4; i++) { int top = key + octave * 12 + Tune[p][i]; double b = (bar + p * 2) * 4 + at[i] * T; to.Add(new Note(b, len[i] * T, top, vel)); foreach (int n in Under(top, key, Chords[p * 2], fill)) to.Add(new Note(b, len[i] * T, n, vel * .5)); }

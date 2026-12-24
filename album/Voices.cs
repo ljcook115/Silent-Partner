@@ -336,4 +336,74 @@ public partial class Song {
         foreach (Note n in ns) for (int c = 0; c < 2; c++) { Random rnd = new Random(73 + c); Svf hp = new Svf(2600, .8); double len = n.Len * Beat / SR; Strike(c == 0 ? b.L : b.R, n.At - n.Len, len, delegate (double t, int i) { hp.Run(Nz(rnd)); double u = t / len; return hp.Hp * Math.Pow(u, 4) * n.Vel * Math.Min(1, (1 - u) * 150); }); }
         return b;
     }
+
+    // ------------------------------------------------- piano, door, lungs, falling, tape
+    // Felted upright. Soft runs from 0, bright, to 1, barely touched. Two strings a hair apart, one per side.
+    public Buf Piano(List<Note> ns, double soft) {
+        Buf b = new Buf(N); Random rnd = new Random(79);
+        foreach (Note n in ns) {
+            double f = Hz(n.Pitch), stiff = .0003 * Math.Pow(2, (n.Pitch - 60) / 16); int o = At(n.At + rnd.NextDouble() * .012), g = At(n.At + n.Len), count = (int)Math.Min(12, 9000 / f);
+            for (int j = 1; j <= count; j++) {
+                double fj = f * j * Math.Sqrt(1 + stiff * j * j), a = n.Vel * Math.Pow(j, -1.0 - soft) * (.25 + Math.Abs(Math.Sin(Math.PI * j / 7.4))) * Math.Pow(.35 + .65 * n.Vel, j * .35), k = (.5 + .3 * j) * Math.Pow(f / 262, .55), len = Math.Min(6, 5.2 / (k * .45));
+                for (int c = 0; c < 2; c++) {
+                    double w = Tau * fj * (c == 0 ? 1.00035 : .99965) / SR, cw = Math.Cos(w), sw = Math.Sin(w), p = j * 1.3 + c * .4, re = Math.Cos(p), im = Math.Sin(p), e1 = a * .72, e2 = a * .28, d1 = Math.Exp(-k * 2.6 / SR), d2 = Math.Exp(-k * .5 / SR), rel = Math.Exp(-14.0 / SR); double[] to = c == 0 ? b.L : b.R;
+                    for (int i = 0; i < len * SR && o + i < N; i++) { double t = re * cw - im * sw; im = re * sw + im * cw; re = t; to[o + i] += im * (e1 + e2) * (i < 60 ? i / 60.0 : 1); e1 *= d1; e2 *= d2; if (o + i > g) { e1 *= rel; e2 *= rel; if (e1 + e2 < 1e-5) break; } }
+                }
+            }
+            Svf lp = new Svf(700 + 900 * (1 - soft), .7); for (int i = 0; i < SR * .05 && o + i < N; i++) { double t = i / (double)SR; lp.Run(Nz(rnd)); double v = (lp.Lp * .3 * Math.Exp(-t * 130) + Math.Sin(Tau * 96 * t) * .07 * Math.Exp(-t * 60)) * n.Vel * Math.Min(1, i / 30.0); b.L[o + i] += v; b.R[o + i] += v; }
+        }
+        return b;
+    }
+    // Knuckles on an apartment door.
+    public Buf Knock(List<Note> ns) {
+        double[] y = new double[N]; Random rnd = new Random(83); double[] f = { 92, 171, 296, 455, 690, 1130 }, a = { 1, .8, .55, .4, .3, .2 }, k = { 26, 34, 48, 62, 85, 120 };
+        foreach (Note n in ns) { double off = 1 + (rnd.NextDouble() - .5) * .03; Svf lp = new Svf(1500 + 1400 * n.Vel, .9); Strike(y, n.At, .22, delegate (double t, int i) { double v = 0; for (int j = 0; j < 6; j++) v += Math.Sin(Tau * f[j] * off * t) * a[j] * Math.Exp(-t * k[j]); lp.Run(Nz(rnd)); return Math.Tanh((v * .7 + lp.Lp * 1.6 * Math.Exp(-t * 190)) * 1.4) * n.Vel * Math.Min(1, i / 20.0); }); }
+        return Twin(y);
+    }
+    // Breathing through a mask and a valve. Pitch 0 draws in, 1 lets out.
+    public Buf Lungs(List<Note> ns) {
+        double[] y = new double[N], pipe = new double[97]; Random rnd = new Random(89); int at = 0; double[] x = new double[N];
+        foreach (Note n in ns) {
+            bool draw = n.Pitch < .5; double len = n.Len * Beat / SR; Svf a = new Svf(), b = new Svf(), c = new Svf(2300, 3);
+            Strike(x, n.At, len, delegate (double t, int i) { double u = t / len, e = draw ? Math.Pow(Math.Sin(Math.PI * Math.Pow(u, .75)), .8) : Math.Min(1, u * 14) * Math.Pow(1 - u, 1.2); if (i % 16 == 0) { a.Set(draw ? 620 + 900 * u : 900 - 480 * u, 3); b.Set(draw ? 1500 + 1300 * u : 1900 - 700 * u, 3.5); } double w = Nz(rnd); a.Run(w); b.Run(w); c.Run(Nz(rnd)); return ((a.Bp + b.Bp * .6) * Math.Max(0, e) + c.Bp * 2.2 * (Math.Exp(-t * 190) + (t > len - .04 ? Math.Exp(-(t - len + .04) * 190) * .7 : 0))) * n.Vel; });
+        }
+        for (int i = 0; i < N; i++) { double v = x[i] + pipe[at] * .55; pipe[at] = v; if (++at >= 97) at = 0; y[i] = v; }
+        return Twin(y);
+    }
+    // A bad leg and a length of chain, dragged up to the beat it is given.
+    public Buf Drag(List<Note> ns) {
+        Buf b = new Buf(N); Random rnd = new Random(97);
+        foreach (Note n in ns) { double len = n.Len * Beat / SR; double[][] ch = { b.L, b.R }; for (int c = 0; c < 2; c++) { Svf p1 = new Svf(1750, 9), p2 = new Svf(2930, 12), p3 = new Svf(4650, 12), lo = new Svf(420, 1); double grain = 0; Strike(ch[c], n.At - n.Len, len, delegate (double t, int i) { double u = t / len; if (rnd.NextDouble() < .0022 * (1 + 2 * u)) grain = .4 + .6 * rnd.NextDouble(); grain *= .9962; double w = Nz(rnd) * grain; p1.Run(w); p2.Run(w); p3.Run(w); lo.Run(Nz(rnd)); return (p1.Bp + p2.Bp * .9 + p3.Bp * .6 + lo.Lp * .35 * u) * Math.Pow(Math.Sin(Math.PI * Math.Pow(u, 1.6)), .7) * n.Vel; }); } }
+        return b;
+    }
+    // A chord that is always falling and never gets lower: each voice fades out at the bottom as another fades in at the top.
+    // Speed is semitones per bar.
+    public Buf Fall(double from, double to, double root, Env speed) {
+        Buf b = new Buf(N); double pos = 0; double[] ph = new double[18], amp = new double[18], inc = new double[18]; int a = At(from * Per), z = Math.Min(N, At(to * Per));
+        for (int i = a; i < z; i++) {
+            if (i % 32 == 0 || i == a) { pos += speed.At(Bar(i)) * 32 / (Beat * Per); for (int j = 0; j < 18; j++) { double p = ((j * 6 + (j % 2) - pos) % 108 + 108) % 108; inc[j] = Hz(root + p) / SR; amp[j] = Math.Exp(-Math.Pow((p - 46) / 19, 2)); } }
+            double l = 0, r = 0; for (int j = 0; j < 18; j++) { ph[j] += inc[j]; if (ph[j] >= 1) ph[j] -= 1; double s = Math.Sin(Tau * ph[j]), v = (s + .35 * s * Math.Abs(s) + .16 * Math.Sin(Tau * 3 * ph[j])) * amp[j]; if (j % 4 < 2) { l += v; r += v * .45; } else { r += v; l += v * .45; } }
+            double e = Math.Min(1, (i - a) / (.4 * SR)) * Math.Min(1, (z - i) / (.02 * SR)); b.L[i] = l * e * .2; b.R[i] = r * e * .2;
+        }
+        return b;
+    }
+    // Moving air: a lift shaft, or the wind on the way down. Tone is the middle of it in Hz.
+    public Buf Air(double from, double to, Env tone) {
+        Buf b = new Buf(N); int a = At(from * Per), z = Math.Min(N, At(to * Per));
+        for (int c = 0; c < 2; c++) { Random rnd = new Random(101 + c); Svf p = new Svf(), q = new Svf(); double g = 0, w = 0; for (int i = a; i < z; i++) { if (i % 32 == 0) { w += (Nz(rnd) - w) * .012; double f = tone.At(Bar(i)) * (1 + 2.2 * w); p.Set(f, 1.3); q.Set(f * 2.7, 2); g = 1 + 5 * w; } double x = Nz(rnd), e = Math.Min(1, (i - a) / (.8 * SR)) * Math.Min(1, (z - i) / (.03 * SR)); p.Run(x); q.Run(x); (c == 0 ? b.L : b.R)[i] = (p.Bp + q.Bp * .3) * Math.Max(.1, g) * e; } }
+        return b;
+    }
+    // Worn tape: pitch that sways, sound that drops away for a moment. Both 0 to 1 over bars.
+    public Buf Tape(Buf x, Env wow, Env drop) {
+        Buf o = new Buf(N); Random rnd = new Random(103); double p1 = 0, p2 = .3, gone = 1, want = 1, slow = 0, sway = 0, sway2 = 0;
+        for (int i = 0; i < N; i++) {
+            if (i % 64 == 0) { double d = drop.At(Bar(i)); if (rnd.NextDouble() < d * .006) want = .08 + .4 * rnd.NextDouble(); else if (rnd.NextDouble() < .016) want = 1; slow += (Nz(rnd) - slow) * .004; }
+            sway += (Math.Max(-1, Math.Min(1, slow * 14)) - sway) * .00012; sway2 += (sway - sway2) * .00012; // smoothed twice, or the tape crackles
+            gone += (want - gone) * .0012; double w = wow.At(Bar(i)); p1 += .43 / SR; p2 += 6.1 / SR; double back = 40 + w * SR * (.011 * (1 + Math.Sin(Tau * p1)) + .00022 * (1 + Math.Sin(Tau * p2)) + .02 * (1 + sway2)); int k = (int)back; double f = back - k; if (i - k - 1 < 0) continue;
+            o.L[i] = (x.L[i - k] * (1 - f) + x.L[i - k - 1] * f) * gone; o.R[i] = (x.R[i - k] * (1 - f) + x.R[i - k - 1] * f) * gone;
+        }
+        return o;
+    }
+    // Plays a stretch of bars backwards.
+    public Buf Backwards(Buf x, double from, double to) { int a = At(from * Per), n = Math.Min(N, At(to * Per)) - a; Array.Reverse(x.L, a, n); Array.Reverse(x.R, a, n); return x; }
 }
