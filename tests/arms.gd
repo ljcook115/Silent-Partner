@@ -57,8 +57,8 @@ func _initialize() -> void:
 
 
 func _next() -> void:
-	# Only players dodge.
-	if POSES[pose] == "roll" and not model.begins_with("player_"):
+	# Only players dodge and take people down.
+	while POSES[pose] in ["roll", "choke", "snap", "bar"] and not model.begins_with("player_"):
 		pose += 1
 	if fig:
 		fig.free()

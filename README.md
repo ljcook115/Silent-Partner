@@ -54,6 +54,8 @@ The `.blend` files are for looking at. Changes made in them are not read back in
 
 `tools/make_audio.ps1` rebuilds music and effects. Edit the note patterns there, or add `-fx` for effects only. Loudness and equaliser settings are in `tools/Synth.cs`. `tools/check_audio.ps1` measures every sound and the music in each state.
 
+`tools/make_trailer.ps1` films the gameplay trailer: the game acts out each shot in `tools/trailer.gd`, and [ffmpeg](https://ffmpeg.org/) cuts them to the music. Add `-shots guns,bat` to film only those again. The result goes in `build/`.
+
 ## Tests
 
 | Command | Checks |

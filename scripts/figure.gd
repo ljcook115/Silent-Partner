@@ -948,13 +948,13 @@ func _contact(fwd: Vector3, right: Vector3, hr: Vector3, hl: Vector3, pr: Vector
 			grasp = ["cup", "cup"]
 	elif h > 0.0 and move == "choke":
 		# The crook of the right arm under the chin, its hand locked on the other arm, and the left behind the head.
-		var lock := pos[L_ARM].lerp(pos[L_FORE], 0.80) + fwd * 0.055 + UP * 0.02
+		var lock := pos[L_ARM].lerp(pos[L_FORE], 0.62) + fwd * 0.05 + UP * 0.02
 		var crook := throat + hb.x * 0.045 - hb.y * 0.02
 		var mid := (pos[R_ARM] + lock) * 0.5
 		out[0] = hr.lerp(lock, h)
 		out[1] = hl.lerp(head * Vector3(-0.115, 0.055, -0.03), h)
 		out[2] = pr.lerp((crook + right * 0.06 - mid).normalized(), h)
-		out[3] = pl.lerp((-right * 0.8 - UP * 0.7).normalized(), h)
+		out[3] = pl.lerp((-right * 0.35 - UP * 0.9).normalized(), h)
 		if h > 0.4:
 			out[5] = _laid(false, hb * Vector3(0.05, 0.75, 0.66), hb * Vector3(0.95, 0.05, 0.25))
 			grasp = ["claw", "cup"]

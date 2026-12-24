@@ -918,7 +918,7 @@ func _title_pose(dt: float) -> void:
 	# Key from one side, a cold rim over the far shoulder and a warm kicker behind.
 	for i in 3:
 		stage[i].visible = true
-		stage[i].light_energy = [1.7, 6.0, 4.0][i]
+		stage[i].light_energy = [0.85, 5.0, 3.4][i]
 		stage[i].look_at_from_position(_v3(p.pos + [f * 1.7 + s * 2.0, f * -0.55 - s * 1.5, f * -0.6 + s * 1.3][i], [2.5, 2.35, 2.2][i]), _v3(p.pos, 1.35))
 
 
@@ -974,7 +974,15 @@ func _camera(dt: float) -> void:
 		# Up and out of the lift.
 		rise = minf(1.0, rise + dt / 1.1)
 		var k := rise * rise * (3.0 - 2.0 * rise)
-		cam.transform = low_view.interpolate_with(cam.transform, k)
+		var over := cam.transform
+		var hero_at := _v3(p.pos, lerpf(1.28, 0.6, k))
+		# Climbs in an arc, and never takes its eyes off whoever got out.
+		var from := low_view.origin.lerp(over.origin, k)
+		from.y = lerpf(low_view.origin.y, over.origin.y, pow(k, 0.7))
+		var aim := hero_at.lerp(Vector3(focus.x, 0.0, focus.y), smoothstep(0.5, 1.0, k))
+		cam.look_at_from_position(from, aim, Vector3.UP.lerp(Vector3.FORWARD, smoothstep(0.35, 0.95, k)).normalized())
+		if k > 0.8:
+			cam.transform = cam.transform.interpolate_with(over, smoothstep(0.8, 1.0, k))
 		cam.fov = lerpf(30.0, cam.fov, k)
 
 
@@ -1283,7 +1291,7 @@ func _shot_fx(e: Dictionary, p: Vector2) -> void:
 	var loud: bool = e.foe or not sound.fx.has("shot_%s_1" % e.kind)
 	flash.light_energy = (5.0 if loud else 1.6) * lighting.now("flash_energy")
 	_burst(at, dir, Color("ffc27a"), 6 if loud else 2, Vector3(0.07, 0.02, 0.02), 7.0, 0.09, 8.0)
-	_puff(at, dir, Color(0.7, 0.7, 0.72, 0.22), 4, 0.35, 1.2, 0.9)
+	_puff(at, dir, Color(0.55, 0.56, 0.60, 0.07), 6, 0.55, 1.6, 0.7)
 
 
 func _pierce_fx(e: Dictionary, p: Vector2) -> void:
@@ -1314,7 +1322,7 @@ func _kill_fx(e: Dictionary, p: Vector2) -> void:
 		sound.at("kick" if kick else "slam", p, 2.0)
 		slow_t = maxf(slow_t, 0.26)
 		trauma = minf(1.0, trauma + (0.5 if kick else 0.65))
-		_puff(_v3(p, 1.0 if kick else 0.1), e.dir, Color(0.75, 0.73, 0.70, 0.4), 8, 0.45, 2.4, 0.5)
+		_puff(_v3(p, 1.0 if kick else 0.1), e.dir, Color(0.55, 0.53, 0.50, 0.08), 10, 0.55, 2.6, 0.5)
 		return
 	if e.how == "blunt":
 		slow_t = maxf(slow_t, 0.09)
