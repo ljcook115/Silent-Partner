@@ -1,6 +1,6 @@
 class_name Radar
 extends Control
-## Circular radar. The only place enemy sight cones are ever shown.
+## Radar, dressed by the interface in use. The only place enemy sight cones are ever shown.
 
 const R := 135.0
 const RAYS := 12
@@ -9,6 +9,7 @@ var map: ImageTexture
 var cones := {}
 var frame := 0
 var pulse := 0.0
+var dress := {}                  # colours and shape, from the interface in use
 
 
 class Face:
@@ -26,11 +27,6 @@ func _init() -> void:
 	custom_minimum_size = Vector2(R, R) * 2.0
 	size = custom_minimum_size
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.025, 0.035, 0.92)
-	sb.set_corner_radius_all(int(R))
-	sb.corner_detail = 24
-	disc.add_theme_stylebox_override("panel", sb)
 	disc.size = size
 	disc.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -40,6 +36,20 @@ func _init() -> void:
 	face.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	disc.add_child(face)
+
+
+## Dress the radar for the interface in use. See Look.map().
+func wear(d: Dictionary) -> void:
+	dress = d
+	scale = Vector2.ONE * float(d.scale)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = d.ground
+	if d.round:
+		sb.set_corner_radius_all(int(R))
+		sb.corner_detail = 24
+	disc.add_theme_stylebox_override("panel", sb)
+	if sim:
+		rebuild_map()
 
 
 func setup(s: Sim) -> void:
@@ -55,15 +65,15 @@ func rebuild_map() -> void:
 		for x in l.W:
 			var c := Color(0, 0, 0, 0)
 			match l.type[z * l.W + x]:
-				Level.WALL, Level.WINDOW: c = Color(0.62, 0.66, 0.70, 0.95)
-				Level.DRY: c = Color(0.80, 0.74, 0.60, 0.55)
-				Level.GLASS: c = Color(0.35, 0.62, 0.70, 0.75)
-				Level.LOW: c = Color(0.30, 0.32, 0.36, 0.55)
-				Level.TALL: c = Color(0.45, 0.47, 0.50, 0.8)
+				Level.WALL, Level.WINDOW: c = dress.wall
+				Level.DRY: c = dress.dry
+				Level.GLASS: c = dress.glass
+				Level.LOW: c = dress.low
+				Level.TALL: c = dress.tall
 				_:
 					var a := l.area_at[z * l.W + x]
 					if a >= 0 and l.areas[a].lit:
-						c = Color(0.5, 0.55, 0.6, 0.10)
+						c = dress.lit
 			img.set_pixel(x, z, c)
 	map = ImageTexture.create_from_image(img)
 
@@ -105,7 +115,7 @@ func paint(c: Control) -> void:
 	var me := sim.player.pos
 	var px := 1.0 / (Level.CELL)
 	c.draw_texture_rect(map, Rect2(mid - me * k, map.get_size() / px * k), false)
-	c.draw_arc(mid, pulse * R, 0, TAU, 64, Color(0.6, 0.8, 0.85, 0.12 * (1.0 - pulse)), 2.0, true)
+	c.draw_arc(mid, pulse * R, 0, TAU, 64, Color(dress.calm, 0.14 * (1.0 - pulse)), 2.0, true)
 	for d in sim.level.doors:
 		if d.hinged and d.pos.distance_to(me) < span + 1.0:
 			var a := Vector2(0.75, 0) if d.axis == 0 else Vector2(0, 0.75)
@@ -128,19 +138,19 @@ func paint(c: Control) -> void:
 				c.draw_primitive(PackedVector2Array([p, p + pts[i] * k, p + pts[i + 1] * k]), PackedColorArray([near, edge, edge]), PackedVector2Array())
 		if g == sim.target:
 			var s := 5.5
-			c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s, 0), p + Vector2(0, s), p + Vector2(-s, 0)]), Color("e8b85c"))
+			c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s, 0), p + Vector2(0, s), p + Vector2(-s, 0)]), dress.goal)
 		else:
 			c.draw_circle(p, 4.5 if g.type == "heavy" else 3.4, col, true, -1.0, true)
 	if sim.objective_done():
-		_beacon(c, sim.level.exit, me, k, mid, Color("e8b85c"))
+		_beacon(c, sim.level.exit, me, k, mid, dress.goal)
 	else:
 		if sim.need_kill and sim.target.alive:
-			_beacon(c, sim.target.pos, me, k, mid, Color("e8b85c"))
+			_beacon(c, sim.target.pos, me, k, mid, dress.goal)
 		if sim.need_intel and sim.intel < 1.0:
 			_beacon(c, sim.level.terminal, me, k, mid, Color("7fe0ea"))
 	var f := Vector2.from_angle(sim.player.ang)
 	var n := Vector2(-f.y, f.x)
-	c.draw_colored_polygon(PackedVector2Array([mid + f * 8.0, mid - f * 5.0 + n * 5.0, mid - f * 2.5, mid - f * 5.0 - n * 5.0]), Color("f4efe4"))
+	c.draw_colored_polygon(PackedVector2Array([mid + f * 8.0, mid - f * 5.0 + n * 5.0, mid - f * 2.5, mid - f * 5.0 - n * 5.0]), dress.me)
 
 
 func _beacon(c: Control, at: Vector2, me: Vector2, k: float, mid: Vector2, col: Color) -> void:
@@ -149,22 +159,34 @@ func _beacon(c: Control, at: Vector2, me: Vector2, k: float, mid: Vector2, col: 
 	c.draw_arc(p, 8.0 + 3.0 * sin(Time.get_ticks_msec() * 0.006), 0, TAU, 24, col, 2.0, true)
 
 
-static func state_color(g: Sim.Guard) -> Color:
+func state_color(g: Sim.Guard) -> Color:
 	if g.state == Sim.COMBAT:
 		return Color("ff2d43")
 	if g.state == Sim.PATROL:
-		return Color("8fd3da").lerp(Color("f0b03c"), g.detect)
+		return (dress.calm as Color).lerp(Color("f0b03c"), g.detect)
 	return Color("f0b03c")
 
 
 func _draw() -> void:
 	if not sim:
 		return
-	var t := sim.tension()
-	var col: Color = [Color("8a7a55"), Color("f0b03c"), Color("ff2d43")][t]
-	draw_arc(Vector2(R, R), R, 0, TAU, 96, col, 2.0, true)
-	draw_arc(Vector2(R, R), R + 6.0, 0, TAU, 96, Color(col, 0.35), 1.0, true)
-	for i in 36:
-		var d := Vector2.from_angle(i * TAU / 36)
-		var big := i % 9 == 0
-		draw_line(Vector2(R, R) + d * (R + 1.0), Vector2(R, R) + d * (R + (9.0 if big else 4.0)), Color(col, 0.9 if big else 0.4), 2.0 if big else 1.0, true)
+	var col: Color = dress.ring[sim.tension()]
+	var m := Vector2(R, R)
+	match dress.frame:
+		"paper":
+			# A blueprint with a paper border, held down with tape.
+			for e: Array in [[Rect2(-9, -9, R * 2 + 18, 9)], [Rect2(-9, R * 2, R * 2 + 18, 9)], [Rect2(-9, 0, 9, R * 2)], [Rect2(R * 2, 0, 9, R * 2)]]:
+				draw_rect(e[0], col)
+			for q: Vector2 in [Vector2(-4, -4), Vector2(R * 2 + 4, -4)]:
+				draw_set_transform(q, -0.75 if q.x < 0.0 else 0.75)
+				draw_rect(Rect2(-30, -10, 60, 20), Color(0.93, 0.88, 0.68, 0.62))
+			draw_set_transform(Vector2.ZERO, 0.0)
+		"glow":
+			for i in 4:
+				draw_arc(m, R + i * 2.5, 0, TAU, 96, Color(col, 0.75 / (1.0 + i * 1.4)), 4.0, true)
+			for y in range(-int(R), int(R), 5):
+				var w := sqrt(R * R - y * y)
+				draw_line(m + Vector2(-w, y), m + Vector2(w, y), Color(0, 0, 0, 0.20), 1.0)
+		"none":
+			if col.a > 0.0:
+				draw_arc(m, R + 3.0, 0, TAU, 96, col, 3.0, true)

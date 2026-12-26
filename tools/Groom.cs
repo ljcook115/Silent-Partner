@@ -1,6 +1,7 @@
 // Grows hair and beards strand by strand. Roots are scattered where the skin texture shows a scalp,
 // each strand follows its style's flow, slides over the skull, ears, neck and collar, then clumps with its
-// neighbours. Written as models/<name>.hair, in metres relative to the head joint.
+// neighbours. Written as models/<name>.hair, in metres relative to the head joint. People with a choice of
+// hairstyles keep beard and brows there, and each style in models/<name>@<style>.hair with its base layer beside it.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -68,12 +69,16 @@ public static partial class Human {
         Func<V, V, double, double> area = delegate (V p, V n, double m) {
             double az = Math.Atan2(Math.Abs(p.z), p.x - h.C.x), y = p.y - h.Eye.y; int i = 0; while (i < la.Length - 2 && az > la[i + 1]) i++; double line = Mix(ly[i], ly[i + 1], Cl((az - la[i]) / (la[i + 1] - la[i]), 0, 1)) + (az < 1 ? high : 0);
             line += .0035 * Math.Sin(p.z * 310) + .002 * Math.Sin(p.z * 720 + 1); if (y < .034 && az > 1.40 && az < 2.0 && Math.Abs(p.z) > h.Rad.z - .012) return 0; double d = Smooth(line - .001, line + .010, y) * Mix(.88, 1, Smooth(line, line + .02, y));
+            if (st == "mohawk") d *= Math.Abs(p.z) < .030 ? 1 : .55;
             if (st == "bald") d *= Math.Max(Smooth(.062, .040, y) * Smooth(.95, 1.25, az), .02); return d;
         }; scalpArea = area;
         // Counts are guide hairs. The game draws several strands round each one (see Kids).
         int count; double clump; int per;
         switch (st) { case "long": count = 8600; nodes = 14; clump = .50; per = 60; break; case "spiky": count = 7600; nodes = 7; clump = .62; per = 46; break; case "coil": count = 7600; nodes = 13; clump = .10; per = 16; break; case "slick": count = 7000; nodes = 10; clump = .35; per = 60; break;
-            case "pony": count = 7600; nodes = 14; clump = .25; per = 60; break; case "side": count = 7600; nodes = 8; clump = .42; per = 60; break; case "pomp": count = 8600; nodes = 12; clump = .42; per = 60; break; case "tousle": count = 8600; nodes = 10; clump = .55; per = 48; break; case "bald": count = 3000; nodes = 4; clump = .2; per = 14; break; default: count = 8000; nodes = 5; clump = .38; per = 24; break; }
+            case "pony": count = 7600; nodes = 14; clump = .25; per = 60; break; case "side": count = 7600; nodes = 8; clump = .42; per = 60; break; case "pomp": count = 8600; nodes = 12; clump = .42; per = 60; break; case "tousle": count = 8600; nodes = 10; clump = .55; per = 48; break; 
+            case "quiff": count = 9000; nodes = 10; clump = .72; per = 84; break; case "curtain": count = 8600; nodes = 13; clump = .55; per = 70; break; case "mullet": count = 9000; nodes = 13; clump = .62; per = 64; break; case "mohawk": count = 8200; nodes = 9; clump = .60; per = 70; break;
+            case "buzz": count = 9000; nodes = 4; clump = .10; per = 12; break; case "fade": count = 8800; nodes = 9; clump = .30; per = 18; break; case "afro": count = 9400; nodes = 14; clump = .12; per = 20; break; case "locs": count = 8200; nodes = 14; clump = .96; per = 74; break; case "knot": count = 8200; nodes = 16; clump = .30; per = 60; break;
+            case "bald": count = 3000; nodes = 4; clump = .2; per = 14; break; default: count = 8000; nodes = 5; clump = .38; per = 24; break; }
         List<Root3> roots = Scatter(h, count, rnd, area); int nn = nodes; V tie = new V(h.C.x - h.Rad.x - .012, h.Eye.y + .055, 0); Strand[] o = new Strand[roots.Count];
         double[] rs = new double[roots.Count * 6]; for (int i = 0; i < rs.Length; i++) rs[i] = rnd.NextDouble();
         Parallel.For(0, roots.Count, delegate (int i) {
@@ -81,7 +86,7 @@ public static partial class Human {
             if (st == "long") {
                 // Swept back off the forehead from a loose parting, tucked behind the ears, falling to the collar.
                 double part = q.P.z - .018, front = Smooth(2.1, .9, az), ps = (part >= 0 ? 1 : -1) * front; double len = Mix(.205, .285, r0) * Mix(1, .68, Smooth(1.5, 3.0, az)); bool lock_ = az > .55 && az < 1.15 && r1 < .22;
-                p = Grow(h, q.P, q.N * Mix(.7, 1.25, front) + new V(-.6, .35, ps * .30) + jit * .16, len, nn, .002 + Mix(.010, .034, Smooth(.030, .090, y)) * Math.Pow(r1, .6), 44, delegate (V a, double t) { double fall = Smooth(.05, .50, t * .55 + (h.Top - a.y) * 2.6 - .12); V back = new V(-1, -.12, ps * .40 * Smooth(.09, 0, Math.Abs(part))); if (lock_) back = new V(-.35, -.6, sd * .35); V down = new V(lock_ ? .06 : Mix(.42, -.10, Smooth(h.Eye.y - .06, h.Eye.y + .05, a.y)) * (az > 1.3 ? 1 : .3), -1, sd * (a.y < h.Eye.y ? -.55 * Smooth(.050, .085, Math.Abs(a.z)) : Mix(.06, -.10, front))); V tuck = new V(0, 0, -sd * 1.3 * Smooth(h.Rad.z + .010, h.Rad.z + .034, Math.Abs(a.z))); return back * (1 - fall) + down * fall + tuck + jit * .10; });
+                p = Grow(h, q.P, q.N * Mix(.7, 1.25, front) + new V(-.6, .35, ps * .30) + jit * .16, len, nn, .002 + Mix(.007, .026, Smooth(.030, .090, y)) * Math.Pow(r1, .6), 52, delegate (V a, double t) { double fall = Smooth(.05, .46, t * .95 + (h.Top - a.y) * 3.2 - .10); V back = new V(-1, -.12, ps * .40 * Smooth(.09, 0, Math.Abs(part))); if (lock_) back = new V(-.35, -.6, sd * .35); V down = new V(lock_ ? .06 : Mix(.42, -.10, Smooth(h.Eye.y - .06, h.Eye.y + .05, a.y)) * (az > 1.3 ? 1 : .3), -1, sd * (a.y < h.Eye.y ? -.55 * Smooth(.050, .085, Math.Abs(a.z)) : Mix(.06, -.10, front))); V tuck = new V(0, 0, -sd * 1.3 * Smooth(h.Rad.z + .010, h.Rad.z + .034, Math.Abs(a.z))); return back * (1 - fall) + down * fall + tuck + jit * .10; });
             } else if (st == "spiky") {
                 double top = Smooth(.045, .100, y); double len = Mix(.024, .066, Math.Pow(top, .8)) * Mix(.68, 1.15, r0); V up = q.N * Mix(.80, 1.0, top) + new V(.35 * top * Smooth(1.6, .4, az) - .35 * (1 - top), .55 * top - .75 * (1 - top), 0) + jit * .30; p = Grow(h, q.P, up, len, nn, .001 + .006 * r1, 22, delegate (V a, double t) { return up + new V(.22, .10 * top - .45 * t, 0) + jit * (.5 * t); });
             } else if (st == "coil") {
@@ -90,6 +95,35 @@ public static partial class Human {
                 p = Grow(h, q.P, q.N * .35 + new V(-1, .1, 0), Mix(.085, .130, r0) * Mix(1, .60, Smooth(1.6, 2.8, az)), nn, .002 + Mix(.009, .027, Smooth(.02, .09, y)) * Math.Pow(r1, .6), 55, delegate (V a, double t) { return new V(-1, -.25 - .9 * Smooth(1.3, 2.6, Math.Atan2(Math.Abs(a.z), a.x - h.C.x)), sd * -.12) + jit * .04; });
             } else if (st == "pony") {
                 double tail = Mix(.20, .29, r0); V goal = tie + jit * .008; double way = (goal - q.P).Len() * 1.18; int bend = Math.Max(3, (int)Math.Round(nn * .42)); V[] a = Grow(h, q.P, q.N * .3 + Unit(goal - q.P), way, bend, .002 + .020 * Math.Pow(r1, .6), 60, delegate (V b, double t) { return Unit(goal - b) + h.Skin.Up(b) * .25 * (1 - t); }); p = new V[nn]; for (int j = 0; j < bend; j++) { double t = j / (bend - 1.0); p[j] = a[j] + (goal - a[bend - 1]) * (t * t); } V dir = new V(-1, .25, 0); V pos = goal; double ds = tail / (nn - bend); for (int j = bend; j < nn; j++) { double t = (j - bend + 1.0) / (nn - bend); dir = Unit(dir * .55 + new V(-.12, -1, 0) + jit * .10); pos = pos + dir * ds; p[j] = pos + new V(jit.x, 0, jit.z) * (.016 * Math.Sin(Math.PI * Math.Min(1, t * .9 + .05))); }
+            } else if (st == "quiff") {
+                // Tight sides, and heavy locks on top thrown up off the brow and over to one side.
+                double top = Smooth(.040, .088, y), fr = Smooth(2.4, .3, az); double len = Mix(.0065, Mix(.040, .088, fr), Math.Pow(top, 1.3)) * Mix(.78, 1.12, r0); double lean = Mix(-.55, .45, Smooth(-.05, .05, q.P.z + .012));
+                p = Grow(h, q.P, q.N * Mix(.5, 1.0, top) + new V(.45 * top * fr - .45 * (1 - top), .75 * top - .7 * (1 - top), .15 * lean * top) + jit * .14, len, nn, .001 + .014 * Math.Pow(r1, .7) * top, 46, delegate (V a, double t) { double roll = Smooth(.25, .95, t); return new V(Mix(.42 * fr, -.95, roll) * top - .5 * (1 - top), Mix(.95, .12, roll) * top - .9 * (1 - top), (lean * .75 + .25) * roll * top) + jit * .10; });
+            } else if (st == "curtain") {
+                // Parted down the middle, falling in two curves past the cheekbones.
+                double part = q.P.z + .004 + jit.x * .003, ps = part >= 0 ? 1 : -1, fr = Smooth(2.2, .7, az); double len = Mix(.095, .150, r0) * Mix(1, .72, Smooth(1.7, 3.0, az));
+                p = Grow(h, q.P, q.N * Mix(.7, 1.15, fr) + new V(.10 * fr - .3, .30, ps * .55 * fr) + jit * .12, len, nn, .002 + Mix(.005, .016, Smooth(.030, .090, y)) * Math.Pow(r1, .6), 58, delegate (V a, double t) { double fall = Smooth(.10, .60, t + (h.Top - a.y) * 3.0 - .10); V over = new V(-.40 + .25 * fr, -.30, ps * .62 * Smooth(3.0, 1.6, az) * Smooth(.105, .070, Math.Abs(a.z))); V down = new V(Mix(-.22, .16, fr) * (1 - 1.5 * t), -1, -ps * .10 * t); return over * (1 - fall) + down * fall + jit * .07; });
+            } else if (st == "mullet") {
+                // Choppy on top, clipped over the ears, and long down the back of the neck.
+                double top = Smooth(.030, .085, y), back = Smooth(1.95, 2.45, az), fr = Smooth(1.6, .5, az); double len = Mix(Mix(.014, .062, top), .165, back * Smooth(.085, .02, y)) * Mix(.75, 1.12, r0); V go = new V(Mix(-.7, .25, fr), .25, Math.Sin(q.P.x * 57 + q.P.z * 33) * .55);
+                p = Grow(h, q.P, q.N * Mix(.6, 1.0, top) + go * .6 + jit * .2, len, nn, .002 + .020 * Math.Pow(r1, .6) * Math.Max(top, back * .5), 44, delegate (V a, double t) { return Mixv(go + new V(0, .5 - 1.7 * t, 0) + h.Skin.Up(a) * (.4 * (1 - t)), new V(Mix(.10, -.30, t), -1, sd * Mix(-.10, .10, t)), back) + jit * .14; });
+            } else if (st == "mohawk") {
+                double strip = Smooth(.034, .024, Math.Abs(q.P.z)) * Smooth(-.02, .02, y); double len = Mix(.0028, .086 * Mix(.72, 1, Smooth(3.0, 1.2, az)), strip) * Mix(.85, 1.08, r0); V up = Unit(new V(q.P.x - h.C.x, (q.P.y - h.C.y) * 1.25, 0));
+                p = Grow(h, q.P, strip > .1 ? up + new V(0, 0, -q.P.z * 9) + jit * .08 : q.N + new V(-.5, -.5, 0), len, nn, .0008 + .003 * r1, 30, delegate (V a, double t) { return strip > .1 ? up + new V(-.42 * t, .12 * t, -a.z * 14) + jit * .07 : new V(-.6, -.6, 0) + q.N * .3; });
+            } else if (st == "buzz") {
+                double top = Smooth(.0, .09, y); V up = q.N * .9 + new V(-.25, -.35 * (1 - top), 0) + jit * .2; p = Grow(h, q.P, up, Mix(.0035, .0075, top) * Mix(.8, 1.15, r0), nn, .0005, 10, delegate (V a, double t) { return up; });
+            } else if (st == "fade" || st == "afro") {
+                // Tight coils: stacked on top over shaved sides, or grown out into a full round.
+                bool big = st == "afro"; double rise = big ? Smooth(-.05, .07, y) : Smooth(.028, .080, y); double len = (big ? Mix(.050, .082, rise) : Mix(.0016, .038, rise * rise)) * Mix(.80, 1.08, r0); V a1 = Unit(q.N.Cross(new V(.3, .2, .9))), a2 = q.N.Cross(a1), goes = Unit(big ? q.N * .55 + Unit(q.P - h.C) * .6 : q.N * .6 + new V(.08, .7 * rise, 0)); double turns = big ? Mix(4, 7, r1) : Mix(1.5, 3.2, r1), rad = Mix(.0018, .0036, r5) * (big ? 1.1 : rise), ph = r0 * 20;
+                p = new V[nn]; for (int j = 0; j < nn; j++) { double t = j / (nn - 1.0), an = ph + t * turns * 6.2832; p[j] = q.P + (goes + jit * .16) * (len * t) + (a1 * Math.Cos(an) + a2 * Math.Sin(an)) * (rad * Smooth(0, .15, t)); }
+            } else if (st == "locs") {
+                // Ropes of hair hanging from a loose crown to the collar.
+                double part = q.P.z + .010, ps = part >= 0 ? 1 : -1, fr = Smooth(1.9, .5, az); double len = Mix(.150, .215, .5 + .5 * Math.Sin(q.P.z * 90 + q.P.x * 70)) * Mix(1, .74, Smooth(1.6, 3.0, az));
+                p = Grow(h, q.P, q.N * 1.0 + new V(-.45, .45, ps * .35 * fr), len, nn, .004 + Mix(.006, .020, Smooth(.02, .09, y)), 40, delegate (V a, double t) { double fall = Smooth(.12, .55, t * .8 + (h.Top - a.y) * 2.4 - .10); return new V(-.85, -.05, ps * .65 * fr) * (1 - fall) + new V(a.y < h.Eye.y ? .02 : -.12, -1, sd * Mix(.10, -.12, t)) * fall; });
+            } else if (st == "knot") {
+                // Drawn up tight to the crown and wound into a knot.
+                V goal = new V(h.C.x - h.Rad.x * .80, h.Top + .002, 0) + jit * .006; double way = (goal - q.P).Len() * 1.14; int bend = nn / 2; V[] a = Grow(h, q.P, q.N * .3 + Unit(goal - q.P), way, bend, .002 + .010 * Math.Pow(r1, .7), 60, delegate (V b, double t) { return Unit(goal - b) + h.Skin.Up(b) * .25 * (1 - t); }); p = new V[nn]; for (int j = 0; j < bend; j++) { double t = j / (bend - 1.0); p[j] = a[j] + (goal - a[bend - 1]) * (t * t); }
+                V ax = Unit(new V(-.75, .66, 0)), e1 = new V(0, 0, 1), e2 = ax.Cross(e1), mid = goal + ax * .020; double ph = Math.Atan2(q.P.z, q.P.x - h.C.x) + r4 * .5, big = Mix(.012, .027, Math.Pow(r1, .5)), tall = r3 * .013; for (int j = bend; j < nn; j++) { double t = (j - bend + 1.0) / (nn - bend), an = ph + t * 4.4, rr = Mix(.35, 1, Smooth(0, .3, t)) * big; p[j] = Mixv(p[bend - 1], mid + (e1 * Math.Cos(an) + e2 * Math.Sin(an)) * rr + ax * (tall * Smooth(0, .4, t)), Smooth(0, .22, t)); }
             } else if (st == "side") {
                 double part = q.P.z + .034 + jit.x * .004, ps = part >= 0 ? 1 : -1; double top = Smooth(.03, .085, y), fr = Smooth(1.7, .6, az); double len = Mix(.026, ps > 0 ? .108 : .074, top) * Mix(.82, 1.1, r0);
                 p = Grow(h, q.P, q.N * Mix(.55, 1.25, top * fr) + new V(.10 * fr - .25, .10 * top, ps * .55 * top * Smooth(2.5, 1.5, az)) + jit * .16, len, nn, .003 + .034 * Math.Pow(r1, .6) * top, 62, delegate (V a, double t) { double over = Smooth(.035, .075, Math.Abs(a.z)); return new V(-.55 + .35 * fr, -.12 - 1.1 * over - .5 * (1 - top), ps * .9 * top * (1 - over) * Smooth(2.5, 1.5, az)) + jit * .08; });
@@ -106,7 +140,7 @@ public static partial class Human {
             }
             s.P = p; o[i] = s;
         });
-        List<Strand> all = o.ToList(); Clump(all, Math.Max(8, per / 5), clump * .55, 0, rnd); Clump(all, per, clump, st == "long" ? .0042 : st == "tousle" ? .0050 : st == "pony" || st == "pomp" ? .003 : 0, rnd); if (st != "coil") Collide(all, h); return all;
+        List<Strand> all = o.ToList(); Clump(all, Math.Max(8, per / 5), clump * .55, 0, rnd); if (st == "locs") { Rope(all, per, rnd); Collide(all, h); return all; } Clump(all, per, clump, st == "long" || st == "curtain" ? .0038 : st == "quiff" ? .0026 : st == "mullet" ? .0048 : st == "tousle" ? .0050 : st == "pony" || st == "pomp" ? .003 : 0, rnd); if (st != "coil" && st != "afro" && st != "fade") Collide(all, h); return all;
     }
 
     static void Clump(List<Strand> a, int per, double amount, double wave, Random rnd) {
@@ -114,6 +148,14 @@ public static partial class Human {
         V[][] src = a.Select(delegate (Strand s) { return (V[])s.P.Clone(); }).ToArray(); double[] own = new double[a.Count]; for (int i = 0; i < own.Length; i++) own[i] = rnd.NextDouble();
         Parallel.For(0, a.Count, delegate (int i) { int best = 0; double bd = 1e9; for (int j = 0; j < m; j++) { double d = (src[lead[j]][0] - src[i][0]).Len(); if (d < bd) { bd = d; best = j; } } V[] l = src[lead[best]]; int n = src[i].Length; double k = own[i] < .05 ? 0 : amount * Mix(.65, 1.1, own[i]); { double ln = 0; for (int j = 1; j < n; j++) ln += (src[i][j] - src[i][j - 1]).Len(); k *= Smooth(.012, .062, ln); }
             for (int j = 1; j < n; j++) { double t = j / (n - 1.0); V p = src[i][j] + (l[j] - src[i][j]) * Math.Min(.97, k * Math.Pow(t, .8)); if (wave > 0) { V dir = Unit(l[Math.Min(n - 1, j + 1)] - l[j - 1]); V side = Unit(dir.Cross(new V(.3, .2, 1))); p = p + side * (Math.Sin(ph[best] + t * fr[best] * 6.28) * wave * Smooth(.15, .7, t) * 2); } a[i].P[j] = p; } a[i].Seed = own[i] * .5 + (best % 97) / 194.0; });
+    }
+    static V Mixv(V a, V b, double t) { return a + (b - a) * t; }
+    // Gathers strands into locs: each keeps its own place on the surface of a rope that follows the lead hair.
+    static void Rope(List<Strand> a, int per, Random rnd) {
+        int m = Math.Max(1, a.Count / per); List<int> lead = new List<int>(); int[] order = Enumerable.Range(0, a.Count).OrderBy(delegate (int i) { return rnd.Next(); }).ToArray(); double gap = .0165; while (lead.Count < m && gap > .004) { foreach (int i in order) { if (lead.Count >= m) break; bool far = true; foreach (int j in lead) if ((a[j].P[0] - a[i].P[0]).Len() < gap) { far = false; break; } if (far) lead.Add(i); } gap *= .85; }
+        V[][] src = lead.Select(delegate (int i) { return (V[])a[i].P.Clone(); }).ToArray(); double[] own = new double[a.Count]; for (int i = 0; i < own.Length; i++) own[i] = rnd.NextDouble();
+        Parallel.For(0, a.Count, delegate (int i) { int best = 0; double bd = 1e9; for (int j = 0; j < src.Length; j++) { double d = (src[j][0] - a[i].P[0]).Len(); if (d < bd) { bd = d; best = j; } } V[] l = src[best]; int n = l.Length; double an = own[i] * 6.2832, girth = Mix(.0034, .0050, (best * 37 % 11) / 10.0) * Mix(.75, 1, own[(i * 7 + 3) % own.Length]);
+            for (int j = 1; j < n; j++) { double t = j / (n - 1.0); V dir = Unit(l[Math.Min(n - 1, j + 1)] - l[j - 1]), s1 = Unit(dir.Cross(new V(.3, .2, 1))), s2 = dir.Cross(s1); double tw = an + t * 9 + best, lump = 1 + .16 * Math.Sin(t * 34 + best * 2.1); a[i].P[j] = Mixv(a[i].P[0], l[j] + (s1 * Math.Cos(tw) + s2 * Math.Sin(tw)) * (girth * lump * Mix(1, .72, t)), Smooth(0, .10, t)); } a[i].Seed = own[i] * .35 + (best % 13) / 20.0; });
     }
     static void Collide(List<Strand> a, Head h) { Parallel.For(0, a.Count, delegate (int i) { for (int j = 1; j < a[i].P.Length; j++) { double q = h.Skin.At(a[i].P[j]); if (q < .0012) a[i].P[j] = a[i].P[j] + h.Skin.Up(a[i].P[j]) * (.0012 - q); } }); }
 
@@ -123,10 +165,10 @@ public static partial class Human {
             double az = Math.Abs(p.z), y = p.y - mo.y, fx = p.x - (mo.x - .055); if (p.x < h.C.x - .012 || y < -.082 || Math.Abs(p.z) > h.Rad.z + .003) return 0; if (Math.Pow(az / .027, 2) + Math.Pow((y - .001) / .0095, 2) < 1) return 0; // lips
             double chin = Smooth(.034, .024, az) * Smooth(-.006, -.014, y), lip = Smooth(.036, .026, az) * Smooth(.007, .011, y) * Smooth(.026, .018, y), patch = Smooth(.010, .005, az) * Smooth(-.006, -.010, y);
             double line = .006 + 1.05 * Math.Max(0, az - .034) + .55 * Math.Max(0, .045 - fx); double jaw = Smooth(line, line - .013, y) * Smooth(.024, .034, az), side = p.x < mo.x - .055 && y < .055 + (h.Eye.y - mo.y) * .35 ? 1 : 0; double full = Math.Max(Math.Max(chin, lip), Math.Max(jaw, side * jaw)) * Smooth(-.078, -.05, y);
-            if (b == "goatee") return Math.Max(chin * .9, Math.Max(lip * .55, Math.Max(patch, full * .10))); if (b == "stubble") return full * .8; return full * (chin + lip > .5 ? 1 : .85);
+            if (b == "goatee") return Math.Max(chin * .9, Math.Max(lip * .55, patch)) * Smooth(.05, .5, Math.Max(chin, Math.Max(lip, patch))); if (b == "stubble") return full * .8; return full * (chin + lip > .5 ? 1 : .85);
         };
-        beardArea = area; int want = b == "stubble" ? 5200 : b == "goatee" ? 4200 : 10500; List<Root3> roots = Scatter(h, want, rnd, area);
-        foreach (Root3 r in roots) { double az = Math.Abs(r.P.z), y = r.P.y - mo.y, sd = r.P.z >= 0 ? 1 : -1; double low = Smooth(-.012, -.045, y) * Smooth(.05, .02, az); double len = b == "stubble" ? .0022 : b == "goatee" ? Mix(.0035, .0075, low) : Mix(.0075, .0200, low); len *= Mix(.6, 1.15, rnd.NextDouble()); V j = new V(rnd.NextDouble() - .5, rnd.NextDouble() - .5, rnd.NextDouble() - .5);
+        beardArea = area; int want = b == "stubble" ? 0 : b == "goatee" ? 5200 : 14500; if (want == 0) return o; List<Root3> roots = Scatter(h, want, rnd, area);
+        foreach (Root3 r in roots) { double az = Math.Abs(r.P.z), y = r.P.y - mo.y, sd = r.P.z >= 0 ? 1 : -1; double low = Smooth(-.012, -.045, y) * Smooth(.05, .02, az); double len = b == "stubble" ? .0022 : b == "goatee" ? Mix(.0035, .0075, low) : Mix(.0090, .0230, low); len *= Mix(.6, 1.15, rnd.NextDouble()); V j = new V(rnd.NextDouble() - .5, rnd.NextDouble() - .5, rnd.NextDouble() - .5);
             V d = y > .006 && az < .036 ? r.N * .40 + new V(0, -.75, sd * .75 * Smooth(0, .01, az)) : r.N * .42 + new V(-.05, -1, 0); d = d + j * .55; Strand s = new Strand(); s.Seed = rnd.NextDouble(); V bend = d; s.P = Grow(h, r.P, d, len, 4, .0004, 40, delegate (V a, double t) { return bend + new V(0, -.2, 0) + j * t * .9; }); o.Add(s); }
         return o;
     }
@@ -153,7 +195,7 @@ public static partial class Human {
 
     // The base layer: a shell of scalp raised to just under where the hair above it becomes opaque.
     static Bit Under(Person k, Bit skin) {
-        Bit b = new Bit(); b.Mat = CAP; b.Paint = new List<float[]>(); Dictionary<int, int> map = new Dictionary<int, int>(); double most = k.Style == "long" || k.Style == "pony" ? .022 : k.Style == "pomp" ? .044 : .034;
+        Bit b = new Bit(); b.Mat = CAP; b.Paint = new List<float[]>(); Dictionary<int, int> map = new Dictionary<int, int>(); double most = k.Style == "long" || k.Style == "pony" ? .022 : k.Style == "pomp" ? .044 : k.Style == "afro" ? .062 : k.Style == "locs" ? .010 : k.Style == "curtain" ? .020 : .034;
         for (int i = 0; i < skin.T.Count; i += 3) { bool ok = true; for (int q = 0; q < 3; q++) ok = ok && skin.Paint[skin.T[i + q]][0] > .10; if (!ok) continue;
             for (int q = 0; q < 3; q++) { int v = skin.T[i + q], n; if (!map.TryGetValue(v, out n)) { map[v] = n = b.P.Count; V p = skin.P[v], u = skin.N[v]; double depth = 0, at = 0; for (double d = .060; d > 0; d -= .001) { V s = p + u * d; int x = (int)((s.x - massLo.x) / MC), y = (int)((s.y - massLo.y) / MC), z = (int)((s.z - massLo.z) / MC); if (x < 0 || y < 0 || z < 0 || x >= MN || y >= MN || z >= MN) continue; depth += mass[(z * MN + y) * MN + x] / (MC * MC * MC) * Kids * .00040 * .001; if (depth > 2.2) { at = d; break; } }
                 double edge = Smooth(.08, .70, skin.Paint[v][0]); at = Math.Min(most, Math.Max(0, at - .0015)) * edge; b.P.Add(p + u * (at + .0004)); b.N.Add(u); b.R.Add(skin.R[v]); b.UV.Add(skin.UV[v]); b.W.Add((double[])skin.W[v].Clone()); b.Paint.Add(skin.Paint[v]); } b.T.Add(n); } }
@@ -164,14 +206,22 @@ public static partial class Human {
     }
 
     static void Groom(Person k, Rest r, V[] m, V[] bp, V[] bn, double[][] bw, List<Bit> bits, string dir) {
-        Head h = Study(r, m, bp, bn, bw, bits); int seed = 0; foreach (char ch in k.Name) seed = seed * 31 + ch; seed &= 0xffff; int nodes = 0; List<Strand> hair = k.Style == "" ? new List<Strand>() : Hair(k, h, seed, out nodes); List<Strand> beard = Beard(k, h, seed); Brows(bits, h, beard, new Random(seed + 5)); Random mix = new Random(seed); hair = hair.OrderBy(delegate (Strand s) { return mix.Next(); }).ToList(); beard = beard.OrderBy(delegate (Strand s) { return mix.Next(); }).ToList();
+        Head h = Study(r, m, bp, bn, bw, bits); int seed = 0; foreach (char ch in k.Name) seed = seed * 31 + ch; seed &= 0xffff; int nodes = 0; if (k.Styles != null) k.Style = k.Styles[0]; List<Strand> hair = k.Style == "" ? new List<Strand>() : Hair(k, h, seed, out nodes); List<Strand> beard = Beard(k, h, seed); Brows(bits, h, beard, new Random(seed + 5));
         foreach (Bit b in bits) if (b.Mat == SKIN) { b.Paint = new List<float[]>(); for (int i = 0; i < b.P.Count; i++) { bool head = b.W[i][4] > .5; b.Paint.Add(new float[] { head && k.Style != "" ? (float)scalpArea(b.P[i] - new V(0, .007, 0), b.N[i], 1) : 0, head && k.Beard != "" ? (float)beardArea(b.P[i], b.N[i], 1) : 0 }); } }
-        if (hair.Count > 0) { Shade(hair, h); Bit cap = Under(k, bits.First(delegate (Bit b) { return b.Mat == SKIN; })); if (cap.T.Count > 0) bits.Add(cap); } if (beard.Count > 0) Shade(beard, h);
-        using (BinaryWriter w = new BinaryWriter(File.Create(Path.Combine(dir, k.Name + ".hair")))) {
-            foreach (V v in new V[] { h.C - h.Joint, h.Rad, h.Mouth - new V(0, 0, 0), h.Eye }) { w.Write((float)v.x); w.Write((float)v.y); w.Write((float)v.z); }
+        if (beard.Count > 0) Shade(beard, h); Bit skin = bits.First(delegate (Bit b) { return b.Mat == SKIN; });
+        if (k.Styles == null) { if (hair.Count > 0) { Shade(hair, h); Bit cap = Under(k, skin); if (cap.T.Count > 0) bits.Add(cap); } Pack(Path.Combine(dir, k.Name + ".hair"), h, hair, nodes, beard, seed); }
+        else {
+            Pack(Path.Combine(dir, k.Name + ".hair"), h, new List<Strand>(), 0, beard, seed);
+            foreach (string st in k.Styles) { k.Style = st; hair = Hair(k, h, seed, out nodes); Shade(hair, h); Bit cap = Under(k, skin); string file = Path.Combine(dir, k.Name + "@" + st); Save(file + ".bin", new List<Bit> { cap }, r, k); Pack(file + ".hair", h, hair, nodes, new List<Strand>(), seed); }
+        }
+    }
+    static void Pack(string path, Head h, List<Strand> hair, int nodes, List<Strand> beard, int seed) {
+        Random mix = new Random(seed); hair = hair.OrderBy(delegate (Strand s) { return mix.Next(); }).ToList(); beard = beard.OrderBy(delegate (Strand s) { return mix.Next(); }).ToList();
+        using (BinaryWriter w = new BinaryWriter(File.Create(path))) {
+            foreach (V v in new V[] { h.C - h.Joint, h.Rad, h.Mouth, h.Eye }) { w.Write((float)v.x); w.Write((float)v.y); w.Write((float)v.z); }
             Pack(w, hair, nodes, h.Joint); Pack(w, beard, 4, h.Joint);
         }
-        Console.WriteLine("  " + hair.Count + " hairs, " + beard.Count + " beard hairs");
+        Console.WriteLine("  " + Path.GetFileName(path) + ": " + hair.Count + " hairs, " + beard.Count + " beard hairs");
     }
     static void Pack(BinaryWriter w, List<Strand> a, int nodes, V o) { w.Write(a.Count); w.Write(nodes); foreach (Strand s in a) for (int i = 0; i < s.P.Length; i++) { V p = s.P[i]; w.Write((float)(p.x - o.x)); w.Write((float)(p.y - o.y)); w.Write((float)(p.z - o.z)); w.Write((float)(i == 0 ? s.Seed : s.Occ[i])); } }
 }

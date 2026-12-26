@@ -29,6 +29,14 @@ func hold(button: MouseButton, at: Vector2, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+## Move the pointer without pressing anything.
+func point(at: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.position = root.get_final_transform() * at
+	e.global_position = e.position
+	Input.parse_input_event(e)
+
+
 func click(button: MouseButton, at: Vector2) -> void:
 	hold(button, at, true)
 	hold(button, at, false)
@@ -38,6 +46,7 @@ func _initialize() -> void:
 	AudioServer.set_bus_mute(0, true)
 	main = load("res://main.tscn").instantiate()
 	main.keep = false
+	main.calls = false
 	root.focus_exited.connect(func() -> void: print("note: the window lost focus"))
 	root.add_child(main)
 
@@ -50,7 +59,11 @@ func _process(dt: float) -> bool:
 	f += 1
 	var s: Sim = main.sim
 	match f:
-		1: key(KEY_ENTER, true); key(KEY_ENTER, false)
+		1:
+			main.partner = 0           # not whoever was last saved
+			main._choose(0)
+			main.hud.show_title(0, 0)
+			key(KEY_ENTER, true); key(KEY_ENTER, false)
 		2:
 			check(main.state == 1, "Enter starts the game")
 			s = main.sim
@@ -115,6 +128,55 @@ func _process(dt: float) -> bool:
 			main.hud.perk_chosen.emit("mag")
 		19:
 			check(main.floor_no == 2 and main.sim.player.mag_size > 12, "perk applies on the next floor")
+			# A finisher with the mouse in the far corner: the camera has to stay with the fight.
+			s = main.sim
+			while s.guards.size() > 1:
+				var g: Sim.Guard = s.guards.pop_back()
+				main.figures[g.id].visible = false
+			s.need_kill = false
+			s.player.pos = s.level.center(s.level.nearest_nav(s.level.center(s.level.areas[s.level.start_area].rect.get_center())))
+		20:
+			# Stood wherever the player already faces, so the real pointer doesn't matter.
+			var g := s.guards[0]
+			for a: float in [0.0, 0.5, -0.5, 1.0, -1.0]:
+				g.pos = s.player.pos + Vector2.from_angle(s.player.ang + a) * 1.0
+				if s.level.type[s.level.idx(g.pos)] == Level.FLOOR and s.level.los(s.player.pos, g.pos, Level.STOP_BULLET):
+					break
+			s._reel(g, "daze", Vector2.ZERO, 9.0, 0.0)
+			key(KEY_F, true); key(KEY_F, false)
+			set_meta("height", main.height_now)
+		21:
+			check(s.stats.finishers == 1 or s.player.lock > 0.0, "F on somebody reeling is a finisher")
+			var m: Vector2 = main.get_viewport().get_visible_rect().size
+			point(m - Vector2(10, 10))
+			main.hush_t = 9.0          # hold the shot, to measure where it settles
+			s.player.lock = 0.0
+			s.player.move = ""
+		22:
+			var m: Vector2 = main.get_viewport().get_visible_rect().size
+			var at: Vector2 = main.cam.unproject_position(Vector3(s.player.pos.x, 0.9, s.player.pos.y)) / m
+			check(at.distance_to(Vector2(0.5, 0.5)) < 0.16, "the camera centres on a finisher (%s, pointer at %s)" % [at, main.get_viewport().get_mouse_position() / m])
+			check(main.height_now < float(get_meta("height")) * 0.75, "and closes in")
+			main.hush_t = 0.0
+			key(KEY_F2, true); key(KEY_F2, false)
+			set_meta("skin", main.hud.skin)
+		23:
+			check(main.hud.skin == (int(get_meta("skin")) + 1) % 3 or main.hud.skin != int(get_meta("skin")), "F2 changes the interface")
+			main.calls = true
+			main.heard = 0
+			main._start_floor()
+			check(main.state == 5, "the lift phone rings before a floor")
+			key(KEY_SPACE, true); key(KEY_SPACE, false)
+		24:
+			check(main.state == 5 and main.hud.line_at == 0, "Space finishes the line")
+			key(KEY_SPACE, true); key(KEY_SPACE, false)
+		25:
+			check(main.hud.line_at >= 1, "Space again goes to the next")
+			key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+		26:
+			check(main.state == 1, "Esc hangs up and the doors open")
+			main._start_floor()
+			check(main.state == 1, "a retry skips the call")
 			print("keys RESULT: ", "ALL PASS" if fails == 0 else "FAILED")
 			return true
 	return false

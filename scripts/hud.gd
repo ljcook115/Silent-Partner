@@ -11,61 +11,85 @@ signal title_pressed
 signal quit_pressed
 signal perk_chosen(key: String)
 signal volume_changed(bus: String, value: float)
+signal look_changed(by: int)
+signal hair_changed(which: int, by: int)
+signal syllable(who: String)
+signal call_ended
 
 const IVORY := Color("f4efe4")
 const BRASS := Color("c8a35a")
 const BLOOD := Color("d4213d")
-const TEAL := Color("5fc7bd")
-const DIM := Color(0.957, 0.937, 0.894, 0.62)
-const INK := Color(0.018, 0.022, 0.032, 0.86)
 
 const CONTROLS := [
 	["Move", [["WASD", "Move"], ["Shift / C", "Sneak, or toggle it"], ["Space", "Vault a desk, or dodge roll"], ["Into a wall", "Take cover. Aim to lean out"]]],
 	["Shoot", [["Left click", "Fire, or swing the bat"], ["Right click", "Aim. At the floor in front of them: legs"], ["R", "Reload"], ["X  1  2", "Switch weapon"], ["G", "Throw what you're holding"]]],
-	["Hand to hand", [["F behind them", "Silent takedown"], ["F face to face", "Strike. Three make a combo"], ["F while reeling", "Finisher: kick, throw or suplex"]]],
-	["Other", [["E", "Take a weapon, drag a body, copy files"], ["Q", "Toss a coin to lure guards"], ["Mouse wheel", "Camera height"], ["F1", "Lighting window"], ["Esc", "Pause"]]],
+	["Hand to hand", [["F, unseen", "Neck snap. Choke if you sneak up"], ["F face to face", "Strike. Three make a combo"], ["F while reeling", "Finisher: kick, throw or suplex"]]],
+	["Other", [["E", "Take a weapon, drag a body, copy files"], ["Q", "Toss a coin to lure guards"], ["Mouse wheel", "Camera height"], ["V", "Show the job and your kit"], ["F2", "Change the interface"], ["F1", "Lighting window"], ["Esc", "Pause"]]],
 ]
 
 var sim: Sim
-var serif := SystemFont.new()
-var sans := SystemFont.new()
-var bold := SystemFont.new()
+var look: Look = Look.make(1)
+var skin := 1                    # which Look is in use
+var redo := Callable()           # shows the open menu again, after the look changes
 var radar := Radar.new()
 var overlay := Overlay.new()
-var status := Status.new()
-var meter := LightMeter.new()
+var board := Control.new()       # everything the look draws during play
 var root := Control.new()
 var play_ui := Control.new()
 var screen: Control
 var veil := ColorRect.new()
 var hurt_flash := 0.0
 var volumes := {"Music": 0.8, "Fx": 0.9}
+var beat := 0.0                  # the music's pulse, from main.gd
 
-var goals := Control.new()
-var floor_text := ""
+# What there is to show, read by the looks. Values ending in _k fade between 0 and 1.
+var floor_no := 1
+var clause := ""
 var target_text := ""
-var l_card: Label
-var l_card2: Label
-var l_toast: Label
-var toast_box: PanelContainer
-var toast_tween: Tween
+var file_text := ""
+var toast_text := ""
+var toast_col := IVORY
+var toast_k := 0.0
+var toast_t := 0.0
+var card_sub := ""
+var card_k := 0.0
+var card_age := 9.0
+var swing := 0.0                 # switching weapons
+var kick := 0.0                  # firing
+var goal_k := 0.0                # the job has just changed
+var goal_t := 0.0
+var gun_k := 0.0                 # the gun matters right now
+var gun_t := 0.0
+var peek := false                # V held
+var peek_k := 0.0
+var streak := 0                  # people put down in quick succession
+var streak_age := 9.0
+var streak_k := 0.0
+var hand_was := 0
+var mag_was := 0
+var goals_was := ""
+
 var faces: Array[Button] = []
 var picked := 0
 var l_partner: Label
 var l_partner2: Label
 var l_arm: Label
 var arm_art: TextureRect
+var looks_box: VBoxContainer
 var bench: Node3D                # the gun on the workbench
 var bench_key := ""
 var bench_t := 0.0
+# The call in the lift
+var lines: Array = []
+var line_at := 0
+var line_t := 0.0
+var line_n := 0                  # letters shown
+var line_blip := 0
+var caller := ""
 
 
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	serif.font_names = PackedStringArray(["Bodoni MT", "Didot", "Playfair Display", "Georgia", "serif"])
-	sans.font_names = PackedStringArray(["Bahnschrift", "DIN Alternate", "Segoe UI", "sans-serif"])
-	bold.font_names = sans.font_names
-	bold.font_weight = 700
 
 
 func _ready() -> void:
@@ -79,60 +103,38 @@ func _ready() -> void:
 	play_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(play_ui)
 	root.add_child(veil)
-	for c: Control in [overlay, status, meter]:
-		c.set("font", sans)
-		c.set("bold", bold)
+	board.set_anchors_preset(Control.PRESET_FULL_RECT)
+	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board.draw.connect(func() -> void:
+		if sim:
+			look.play(board, self))
 	play_ui.add_child(overlay)
-
-	goals.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	goals.position = Vector2(34, 28)
-	goals.draw.connect(_draw_goals)
-	play_ui.add_child(goals)
-	play_ui.add_child(status)
-	_pin(status, Control.PRESET_BOTTOM_LEFT, Vector2(34, -Status.new().size.y - 14))
-	play_ui.add_child(meter)
-	_pin(meter, Control.PRESET_CENTER_BOTTOM, Vector2(-LightMeter.SIZE.x * 0.5, -LightMeter.SIZE.y - 10))
 	play_ui.add_child(radar)
-	_pin(radar, Control.PRESET_BOTTOM_RIGHT, Vector2(-Radar.R * 2 - 36, -Radar.R * 2 - 36))
+	play_ui.add_child(board)
+	overlay.hud = self
+	wear(skin)
 
-	l_card = _center(_label(play_ui, "", 72, IVORY, serif), 0.26, 0)
-	l_card2 = _center(_label(play_ui, "", 24, BRASS), 0.26, 92)
-	toast_box = PanelContainer.new()
-	toast_box.add_theme_stylebox_override("panel", _plate(INK, 26, 10))
-	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	play_ui.add_child(toast_box)
-	l_toast = _label(toast_box, "", 22, IVORY)
-	l_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l_card.modulate.a = 0.0
-	l_card2.modulate.a = 0.0
-	toast_box.modulate.a = 0.0
+
+## Change the whole interface to another direction.
+func wear(i: int) -> void:
+	skin = posmod(i, Look.COUNT)
+	look = Look.make(skin)
+	overlay.look = look
+	radar.wear(look.map())
+	var r := Radar.R * 2.0 * radar.scale.x
+	_pin(radar, Control.PRESET_BOTTOM_RIGHT, Vector2(-r - 36, -r - 36))
+	if redo.is_valid() and screen:
+		redo.call()
 
 
 # ------------------------------------------------------------------ pieces
 
-## The leaning plate every panel and button is cut from.
-func _plate(col: Color, side := 20, top := 12, edge := Color(0, 0, 0, 0), lean := 0.20) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = col
-	s.skew = Vector2(lean, 0)
-	s.content_margin_left = side
-	s.content_margin_right = side
-	s.content_margin_top = top
-	s.content_margin_bottom = top
-	if edge.a > 0.0:
-		s.border_color = edge
-		s.border_width_left = 6
-	return s
-
-
 func _label(parent: Node, text: String, sz: int, col: Color, f: Font = null) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_override("font", f if f else sans)
+	l.add_theme_font_override("font", f if f else look.body)
 	l.add_theme_font_size_override("font_size", sz)
 	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
-	l.add_theme_constant_override("shadow_offset_y", 2)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
 	return l
@@ -144,16 +146,6 @@ func _pin(c: Control, preset: Control.LayoutPreset, off: Vector2) -> void:
 	c.offset_top = off.y
 
 
-func _center(l: Label, y: float, off: float) -> Label:
-	l.anchor_left = 0.0
-	l.anchor_right = 1.0
-	l.anchor_top = y
-	l.anchor_bottom = y
-	l.offset_top = off
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return l
-
-
 func _gap(parent: Node, h: float) -> void:
 	var c := Control.new()
 	c.custom_minimum_size.y = h
@@ -161,30 +153,76 @@ func _gap(parent: Node, h: float) -> void:
 	parent.add_child(c)
 
 
+## Takes a button's own look away and lets the interface paint one behind its words.
+func _paint(b: Button, primary: bool, side: float, painter: Callable) -> void:
+	for st: String in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
+		var e := StyleBoxEmpty.new()
+		e.content_margin_left = side
+		e.content_margin_right = side
+		b.add_theme_stylebox_override(st, e)
+	var back := Control.new()
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.show_behind_parent = true
+	b.add_child(back)
+	var state := func() -> int: return 2 if b.is_pressed() else 1 if b.is_hovered() or b.has_focus() else 0
+	back.draw.connect(func() -> void: painter.call(back, state.call()))
+	var fresh := func() -> void:
+		var col := look.button_text(primary, state.call())
+		for c: String in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+			b.add_theme_color_override(c, col)
+		back.queue_redraw()
+	for sig: Signal in [b.mouse_entered, b.mouse_exited, b.focus_entered, b.focus_exited, b.button_down, b.button_up]:
+		sig.connect(fresh)
+	fresh.call()
+	if look is LookNeon:
+		get_tree().process_frame.connect(back.queue_redraw)
+
+
 func _button(parent: Node, text: String, cb: Callable, primary := false, wide := 330.0) -> Button:
 	var b := Button.new()
-	b.text = text
-	b.add_theme_font_override("font", bold)
+	b.text = look.heading(text)
+	b.add_theme_font_override("font", look.bold)
 	b.add_theme_font_size_override("font_size", 23)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	b.custom_minimum_size = Vector2(wide, 52)
-	var base := BLOOD if primary else Color(0.09, 0.10, 0.125, 0.92)
-	for st: String in ["normal", "hover", "pressed", "focus"]:
-		var s := _plate(base, 26, 8, IVORY if primary else BRASS)
-		if st in ["hover", "pressed"]:
-			s.bg_color = Color("f23a56") if primary else Color(0.20, 0.21, 0.25, 0.96)
-			s.border_width_left = 12
-		if st == "focus":
-			s.draw_center = false
-			s.set_border_width_all(2)
-			s.border_color = Color(IVORY, 0.8)
-		b.add_theme_stylebox_override(st, s)
-	b.add_theme_color_override("font_color", IVORY)
-	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.custom_minimum_size = Vector2(wide, 50)
 	b.pressed.connect(cb)
 	parent.add_child(b)
+	_paint(b, primary, 0.0 if look is LookClean else 26.0, func(c: Control, st: int) -> void: look.button(c, st, primary))
 	return b
+
+
+## "Hair  < Quiff >": steps through a list. `value` returns the words to show now.
+func _chooser(parent: Node, what: String, value: Callable, step: Callable) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 4)
+	parent.add_child(h)
+	_label(h, look.heading(what), 17, look.dim, look.bold).custom_minimum_size.x = 104
+	var shown := Label.new()
+	var arrow := func(sign_: String, by: int) -> void:
+		var b := Button.new()
+		b.text = sign_
+		b.add_theme_font_override("font", look.bold)
+		b.add_theme_font_size_override("font_size", 20)
+		b.custom_minimum_size = Vector2(34, 30)
+		b.pressed.connect(func() -> void:
+			step.call(by)
+			if is_instance_valid(shown):
+				shown.text = look.heading(value.call()))
+		h.add_child(b)
+		_paint(b, false, 0.0, func(c: Control, st: int) -> void:
+			if st > 0:
+				c.draw_rect(Rect2(Vector2(2, 2), c.size - Vector2(4, 4)), Color(look.accent, 0.9), false, 2.0))
+	arrow.call("<", -1)
+	shown.text = look.heading(value.call())
+	shown.add_theme_font_override("font", look.bold)
+	shown.add_theme_font_size_override("font_size", 19)
+	shown.add_theme_color_override("font_color", look.text)
+	shown.custom_minimum_size.x = 190
+	shown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.add_child(shown)
+	arrow.call(">", 1)
 
 
 # ---------------------------------------------------------------- in play
@@ -194,99 +232,166 @@ func attach(s: Sim, cam: Camera3D) -> void:
 	overlay.sim = s
 	overlay.cam = cam
 	overlay.pings.clear()
-	status.sim = s
-	status.was = s.player.hand
-	meter.sim = s
+	overlay.says.clear()
+	hand_was = s.player.hand
+	mag_was = s.player.mag
+	streak = 0
+	streak_age = 9.0
+	toast_t = 0.0
+	toast_k = 0.0
 	radar.setup(s)
 
 
-## What the floor is about, shown on arrival and kept top left.
-func brief(n: int, who: String) -> void:
-	floor_text = "FLOOR %d" % n
-	target_text = "Eliminate %s" % who
+## What the floor is about, shown on arrival and kept on screen.
+func brief(n: int, info: Dictionary) -> void:
+	floor_no = n
+	clause = info.clause
+	target_text = "Eliminate %s, %s" % [info.get("name", "the target"), info.get("role", "management")]
+	file_text = "Copy %s from the corner office" % info.get("file", "the files")
 	var jobs := PackedStringArray()
 	if sim.need_kill:
 		jobs.append(target_text)
 	if sim.need_intel:
-		jobs.append("Copy the files from the corner office")
-	card("Floor %d" % n, ".  ".join(jobs))
+		jobs.append(file_text)
+	card_sub = ".  ".join(jobs)
+	card_age = 0.0
+	goal_t = 5.5
+	goals_was = str(goals())
+
+
+## The jobs on this floor: [words, done, can be done now].
+func goals() -> Array:
+	var rows := []
+	if sim.need_kill:
+		rows.append([target_text, not sim.target.alive, true])
+	if sim.need_intel:
+		rows.append([file_text, sim.intel >= 1.0, true])
+	rows.append(["Leave by the lift", false, sim.objective_done()])
+	return rows
 
 
 func toast(text: String, col := IVORY, hold := 1.7) -> void:
-	l_toast.text = text
-	l_toast.add_theme_color_override("font_color", col)
-	l_toast.autowrap_mode = TextServer.AUTOWRAP_OFF
-	l_toast.custom_minimum_size.x = 0
-	var w := sans.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-	if w > 760.0:
-		l_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l_toast.custom_minimum_size.x = 720
-	toast_box.reset_size()
-	if toast_tween:
-		toast_tween.kill()
-	var t := create_tween()
-	toast_tween = t
-	t.tween_property(toast_box, "modulate:a", 1.0, 0.12)
-	t.tween_interval(hold)
-	t.tween_property(toast_box, "modulate:a", 0.0, 0.5)
+	toast_text = text
+	toast_col = look.danger if col == BLOOD else look.text
+	toast_t = hold + 0.12
 
 
-func card(title: String, sub: String) -> void:
-	l_card.text = title
-	l_card2.text = sub
-	var t := create_tween()
-	t.tween_property(l_card, "modulate:a", 1.0, 0.5)
-	t.parallel().tween_property(l_card2, "modulate:a", 1.0, 0.9)
-	t.tween_interval(2.4)
-	t.tween_property(l_card, "modulate:a", 0.0, 0.8)
-	t.parallel().tween_property(l_card2, "modulate:a", 0.0, 0.8)
+## Somebody went down.
+func felled() -> void:
+	streak = streak + 1 if streak_age < 3.2 else 1
+	streak_age = 0.0
 
 
 func _process(dt: float) -> void:
 	hurt_flash = maxf(0.0, hurt_flash - dt * 2.2)
 	veil.color = Color(0.55, 0.0, 0.04, hurt_flash * 0.4)
+	look.time += dt
+	look.beat = beat
 	if bench:
 		bench_t += dt
 		bench.rotation = Vector3(0.10 * sin(bench_t * 0.7), 0.42 * sin(bench_t * 0.55), 0.05)
+	if screen and (look is LookNeon or not lines.is_empty()):
+		for c in screen.get_children():
+			if c is Control:
+				c.queue_redraw()
+	if not lines.is_empty():
+		_talk(dt)
 	if not sim or not play_ui.visible:
 		return
-	toast_box.position = Vector2(root.size.x * 0.5 - toast_box.size.x * 0.5, root.size.y - 212 - toast_box.size.y)
-	goals.queue_redraw()
+	var p := sim.player
+	var ease_ := func(now: float, on: bool, up: float, down: float) -> float: return move_toward(now, 1.0 if on else 0.0, dt * (up if on else down))
+	toast_t -= dt
+	toast_k = ease_.call(toast_k, toast_t > 0.0, 9.0, 3.0)
+	card_age += dt
+	card_k = ease_.call(card_k, card_age < 2.9, 4.0, 2.0)
+	if hand_was != p.hand:
+		hand_was = p.hand
+		swing = 1.0
+		gun_t = 2.0
+	if p.mag != mag_was:
+		if p.mag < mag_was:
+			kick = 1.0
+		mag_was = p.mag
+		gun_t = 2.0
+	if p.ads > 0.05 or p.reload > 0.0:
+		gun_t = maxf(gun_t, 0.8)
+	swing = move_toward(swing, 0.0, dt * 5.0)
+	kick = move_toward(kick, 0.0, dt * 9.0)
+	gun_t -= dt
+	gun_k = ease_.call(gun_k, gun_t > 0.0, 9.0, 2.5)
+	if str(goals()) != goals_was:
+		goals_was = str(goals())
+		goal_t = 4.0
+	goal_t -= dt
+	goal_k = ease_.call(goal_k, goal_t > 0.0, 4.0, 1.6)
+	peek_k = ease_.call(peek_k, peek, 8.0, 5.0)
+	streak_age += dt
+	streak_k = ease_.call(streak_k, streak_age < 1.9, 20.0, 3.0)
+	var quiet: float = look.map().get("quiet", 1.0)
+	radar.modulate.a = lerpf(radar.modulate.a, 1.0 if peek or sim.tension() > 0 else quiet, 1.0 - exp(-5.0 * dt))
+	board.queue_redraw()
 
 
-## A checklist. Jobs are struck off as they are done, and the way out lights up last.
-func _draw_goals() -> void:
-	if not sim:
+# ------------------------------------------------------------ the lift phone
+
+## Plays a call: letters appear one by one, and any key or click moves on.
+func show_call(what: Array, name_: String) -> void:
+	clear_screen()
+	play_ui.visible = false
+	redo = Callable()
+	screen = Control.new()
+	screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(screen)
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func() -> void:
+		if line_at < lines.size():
+			look.call_box(c, lines[line_at][0], lines[line_at][1], line_n, clause, caller)
+			Look.put(c, look.body, Vector2(c.size.x - 40, 40), "Space: next    Esc: skip", 17, Color(1, 1, 1, 0.62), 1.0, 5))
+	screen.add_child(c)
+	lines = what
+	caller = name_
+	line_at = 0
+	_next_line()
+
+
+func _next_line() -> void:
+	line_t = 0.0
+	line_n = 0
+	line_blip = 0
+
+
+func _talk(dt: float) -> void:
+	line_t += dt
+	var s: String = lines[line_at][1]
+	line_n = mini(s.length(), int(line_t * 42.0))
+	var full := line_n >= s.length()
+	if not full and line_n / 6 > line_blip:
+		line_blip = line_n / 6
+		if s[line_n] != " ":
+			syllable.emit(lines[line_at][0])
+	# It carries on by itself, given time to read.
+	if full and line_t > s.length() / 42.0 + 1.3 + s.length() * 0.022:
+		press_on()
+
+
+## Finish the line, then go to the next, then hang up.
+func press_on(skip := false) -> void:
+	if lines.is_empty():
 		return
-	var w := bold.get_string_size(floor_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-	Status.plate(goals, Rect2(0, 0, w + 44, 36), Color(BLOOD, 0.95))
-	goals.draw_string(bold, Vector2(24, 27), floor_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, IVORY)
-	var rows := []
-	if sim.need_kill:
-		rows.append([target_text, not sim.target.alive, true])
-	if sim.need_intel:
-		rows.append(["Copy the files from the corner office", sim.intel >= 1.0, true])
-	rows.append(["Leave by the lift", false, sim.objective_done()])
-	var y := 46.0
-	for r: Array in rows:
-		var tw := sans.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		Status.plate(goals, Rect2(0, y, tw + 56, 28), Color(INK, 0.72), Color(0, 0, 0, 0))
-		var box := Rect2(16, y + 7, 14, 14)
-		var col := Color(IVORY, 0.45) if r[1] or not r[2] else BRASS
-		goals.draw_rect(box, col, false, 2.0)
-		if r[1]:
-			goals.draw_polyline(PackedVector2Array([box.position + Vector2(2, 7), box.position + Vector2(6, 12), box.position + Vector2(14, -2)]), TEAL, 3.0, true)
-			goals.draw_line(Vector2(38, y + 15), Vector2(38 + tw, y + 15), Color(IVORY, 0.45), 1.5)
-		goals.draw_string(sans, Vector2(38, y + 20), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(IVORY, 0.5) if r[1] or not r[2] else IVORY)
-		y += 32.0
-	# Somebody on the radio: how long you have to stop them.
-	if sim.radio > 0.05:
-		var s := "GUARD IS CALLING IT IN"
-		var rw := bold.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x + 56
-		var x := root.size.x * 0.5 - goals.position.x - rw * 0.5
-		Status.plate(goals, Rect2(x, 0, rw, 36), Color(INK, 0.9), BLOOD)
-		Status.plate(goals, Rect2(x, 38, rw * sim.radio, 7), BLOOD)
-		goals.draw_string(bold, Vector2(x + 30, 26), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, Color("ff5168"))
+	if not skip and line_n < (lines[line_at][1] as String).length():
+		line_t = 99.0
+		line_n = 9999
+		line_t = (lines[line_at][1] as String).length() / 42.0
+		return
+	line_at += 1
+	if skip or line_at >= lines.size():
+		lines = []
+		call_ended.emit()
+	else:
+		_next_line()
 
 
 # ----------------------------------------------------------------- screens
@@ -295,13 +400,14 @@ func clear_screen() -> void:
 	bench = null
 	bench_key = ""
 	faces.clear()
+	lines = []
 	if screen:
 		screen.queue_free()
 		screen = null
 
 
-## A dark sheet with a leaning edge. `share` is how much of the width it covers.
-func _new_screen(share: float, dark := 0.93) -> VBoxContainer:
+## A menu page. `part` is how much of the width it covers.
+func _new_screen(part: float) -> VBoxContainer:
 	clear_screen()
 	play_ui.visible = false
 	screen = Control.new()
@@ -310,28 +416,23 @@ func _new_screen(share: float, dark := 0.93) -> VBoxContainer:
 	var sheet := Control.new()
 	sheet.set_anchors_preset(Control.PRESET_FULL_RECT)
 	sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sheet.draw.connect(func() -> void:
-		var z := sheet.size
-		if share >= 1.0:
-			sheet.draw_rect(Rect2(Vector2.ZERO, z), Color(0.012, 0.014, 0.020, dark))
-		else:
-			var x := z.x * share
-			var cut := z.y * 0.20
-			sheet.draw_colored_polygon(PackedVector2Array([Vector2.ZERO, Vector2(x + cut * 0.5, 0), Vector2(x - cut * 0.5, z.y), Vector2(0, z.y)]), Color(0.012, 0.014, 0.020, dark))
-			sheet.draw_colored_polygon(PackedVector2Array([Vector2(x + cut * 0.5, 0), Vector2(x + cut * 0.5 + 7, 0), Vector2(x - cut * 0.5 + 7, z.y), Vector2(x - cut * 0.5, z.y)]), BLOOD)
-			sheet.draw_colored_polygon(PackedVector2Array([Vector2(x + cut * 0.5 + 14, 0), Vector2(x + cut * 0.5 + 16, 0), Vector2(x - cut * 0.5 + 16, z.y), Vector2(x - cut * 0.5 + 14, z.y)]), Color(BRASS, 0.8)))
+	sheet.draw.connect(func() -> void: look.sheet(sheet, part))
 	screen.add_child(sheet)
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
-	v.offset_left = 84
-	v.offset_right = -84
-	v.offset_top = 40
-	v.offset_bottom = -40
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 10)
+	v.offset_left = look.margin.x
+	v.offset_right = -look.margin.x
+	v.offset_top = look.margin.y
+	v.offset_bottom = -look.margin.y
+	v.alignment = look.align if part < 1.0 else BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", look.button_gap)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(v)
 	return v
+
+
+func _heading(parent: Node, s: String, sz: int, col: Color) -> Label:
+	return _label(parent, look.heading(s), int(sz * look.head_size), col, look.head)
 
 
 func _controls(parent: Node, columns := 2) -> void:
@@ -345,52 +446,56 @@ func _controls(parent: Node, columns := 2) -> void:
 		v.add_theme_constant_override("separation", 3)
 		v.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		g.add_child(v)
-		_label(v, group[0], 21, BLOOD.lightened(0.15), bold)
+		_label(v, look.heading(group[0]), 21, look.danger, look.bold)
 		for c: Array in group[1]:
 			var h := HBoxContainer.new()
 			v.add_child(h)
-			_label(h, c[0], 17, BRASS, bold).custom_minimum_size.x = 142
-			_label(h, c[1], 17, IVORY)
+			_label(h, c[0], 17, look.accent, look.bold).custom_minimum_size.x = 142
+			_label(h, c[1], 17, look.text)
 
 
 func show_title(best: int, partner: int) -> void:
 	play_ui.visible = false
 	picked = partner
-	var v := _new_screen(0.50)
-	_label(v, "Silent Partner", 104, IVORY, serif)
-	_label(v, "Every floor is different. Every contract ends the same way.", 21, BRASS)
-	_gap(v, 14)
+	var v := _new_screen(look.share)
+	redo = func() -> void: show_title(best, picked)
+	_heading(v, "Silent Partner", 100, look.text)
+	_label(v, "Every floor is different. Every contract ends the same way.", 19 if look is LookPaper else 21, look.dim if look is LookPaper else look.accent)
+	_gap(v, 8)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	v.add_child(row)
 	for i in Wardrobe.PARTNERS.size():
 		faces.append(_face(row, i))
 	_gap(v, 2)
-	l_partner = _label(v, "", 42, IVORY, serif)
-	l_partner2 = _label(v, "", 19, DIM)
+	l_partner = _heading(v, "", 40, look.text)
+	l_partner2 = _label(v, "", 18, look.dim)
 	var kit := HBoxContainer.new()
 	kit.add_theme_constant_override("separation", 20)
 	v.add_child(kit)
 	arm_art = TextureRect.new()
-	arm_art.custom_minimum_size = Vector2(170, 54)
+	arm_art.custom_minimum_size = Vector2(150, 46)
 	arm_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	arm_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	arm_art.modulate = look.text
 	kit.add_child(arm_art)
-	l_arm = _label(kit, "", 18, IVORY)
+	l_arm = _label(kit, "", 17, look.text)
 	l_arm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	looks_box = VBoxContainer.new()
+	looks_box.add_theme_constant_override("separation", 2)
+	v.add_child(looks_box)
 	name_partner(partner)
-	_gap(v, 10)
+	_gap(v, 6)
 	_button(v, "Take the contract", func() -> void: start_pressed.emit(), true).grab_focus()
 	_button(v, "Controls", func() -> void: show_controls(func() -> void: show_title(best, picked)))
 	_button(v, "Quit", func() -> void: quit_pressed.emit())
 	if best > 0:
-		_gap(v, 4)
-		_label(v, "Best run: floor %d" % best, 17, DIM)
+		_label(v, "Best run: floor %d" % best, 16, look.dim)
 
 
 func _face(parent: Node, i: int) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(126, 156)
+	b.custom_minimum_size = Vector2(112, 138)
 	b.icon = load("res://ui/face_%s.png" % Wardrobe.PARTNERS[i].model)
 	b.expand_icon = true
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -399,6 +504,7 @@ func _face(parent: Node, i: int) -> Button:
 		if i != picked:
 			partner_changed.emit(i - picked))
 	parent.add_child(b)
+	_paint(b, false, 4.0, func(c: Control, st: int) -> void: look.portrait(c, i == picked, st))
 	return b
 
 
@@ -406,47 +512,52 @@ func name_partner(i: int) -> void:
 	picked = i
 	var p: Dictionary = Wardrobe.PARTNERS[i]
 	var w: Dictionary = Sim.WEAPONS[p.gun]
-	l_partner.text = p.name
+	l_partner.text = look.heading(p.name)
 	l_partner2.text = p.line
-	arm_art.texture = Status.picture(p.gun)
+	arm_art.texture = Icons.picture(p.gun)
 	l_arm.text = "%s\n%s" % [p.arm, "Swing it, throw it, pick it up again" if w.has("melee") else "%d rounds, %s" % [w.mag, "fully automatic" if w.get("auto", false) else "stops people harder" if w.stop > 1.2 else "fast and accurate"]]
 	for k in faces.size():
-		for st: String in ["normal", "hover", "pressed", "focus"]:
-			var s := StyleBoxFlat.new()
-			s.bg_color = Color(0.16, 0.06, 0.08) if k == i else Color(0.075, 0.085, 0.11) if st == "normal" else Color(0.13, 0.14, 0.18)
-			s.set_border_width_all(3 if k == i else 1)
-			s.border_color = BLOOD if k == i else Color(BRASS, 0.35 if st == "normal" else 0.9)
-			if st == "focus":
-				s.draw_center = false
-				s.set_border_width_all(2)
-				s.border_color = IVORY
-			faces[k].add_theme_stylebox_override(st, s)
-		faces[k].self_modulate = Color.WHITE if k == i else Color(0.62, 0.62, 0.66)
+		faces[k].self_modulate = Color.WHITE if k == i else Color(0.72, 0.72, 0.76)
+		for c in faces[k].get_children():
+			c.queue_redraw()
+	for c in looks_box.get_children():
+		c.queue_free()
+	if Wardrobe.CUTS.has(p.model):
+		_chooser(looks_box, "Hair", func() -> String: return Wardrobe.names_of(p.model)[0], func(by: int) -> void: hair_changed.emit(0, by))
+		_chooser(looks_box, "Colour", func() -> String: return Wardrobe.names_of(p.model)[1], func(by: int) -> void: hair_changed.emit(1, by))
+	else:
+		_chooser(looks_box, "Mask", func() -> String: return Wardrobe.names_of(p.model)[1], func(by: int) -> void: hair_changed.emit(1, by))
+	_chooser(looks_box, "Interface", func() -> String: return look.title, func(by: int) -> void: look_changed.emit(by))
 
 
 func show_controls(back: Callable) -> void:
-	var v := _new_screen(1.0, 0.95)
-	_label(v, "Controls", 72, IVORY, serif)
+	var v := _new_screen(1.0)
+	redo = func() -> void: show_controls(back)
+	_heading(v, "Controls", 72, look.text)
 	_gap(v, 12)
 	_controls(v)
-	_gap(v, 22)
+	_gap(v, 18)
 	_button(v, "Back", back, true).grab_focus()
 
 
 func show_pause() -> void:
-	var v := _new_screen(0.46)
-	_label(v, "On hold", 84, IVORY, serif)
+	var v := _new_screen(minf(look.share, 0.47))
+	redo = show_pause
+	_heading(v, "On hold", 84, look.text)
 	_gap(v, 8)
 	_button(v, "Resume", func() -> void: resume_pressed.emit(), true).grab_focus()
 	_button(v, "Controls", func() -> void: show_controls(show_pause))
 	_button(v, "Lighting  (F1)", func() -> void: lighting_pressed.emit())
 	_button(v, "Restart floor", func() -> void: retry_pressed.emit())
 	_button(v, "Abandon contract", func() -> void: title_pressed.emit())
-	_gap(v, 16)
+	_gap(v, 12)
+	_chooser(v, "Interface", func() -> String: return look.title, func(by: int) -> void: look_changed.emit(by))
+	_label(v, look.line, 16, look.dim)
+	_gap(v, 6)
 	for bus: String in ["Music", "Fx"]:
 		var h := HBoxContainer.new()
 		v.add_child(h)
-		var l := _label(h, "Music" if bus == "Music" else "Effects", 20, IVORY)
+		var l := _label(h, "Music" if bus == "Music" else "Effects", 20, look.text)
 		l.custom_minimum_size.x = 110
 		var s := HSlider.new()
 		s.custom_minimum_size = Vector2(300, 30)
@@ -460,11 +571,12 @@ func show_pause() -> void:
 
 
 func show_dead(n: int) -> void:
-	var v := _new_screen(0.52, 0.86)
-	_label(v, "Contract\nterminated", 92, BLOOD.lightened(0.08), serif)
-	_label(v, "Floor %d. You were %s." % [n, "never seen" if sim.stats.spotted == 0 else "seen once" if sim.stats.spotted == 1 else "seen %d times" % sim.stats.spotted], 23, IVORY)
+	var v := _new_screen(look.share)
+	redo = func() -> void: show_dead(n)
+	_heading(v, "Contract\nterminated", 92, look.danger)
+	_label(v, "Floor %d. You put down %d of them first." % [n, sim.stats.kills] if sim.stats.kills > 0 else "Floor %d. They didn't even have to stand up." % n, 21, look.text)
 	_gap(v, 18)
-	_button(v, "Try this floor again  (R)", func() -> void: retry_pressed.emit(), true).grab_focus()
+	_button(v, "Try this floor again  (R)", func() -> void: retry_pressed.emit(), true, 380.0).grab_focus()
 	_button(v, "Back to title", func() -> void: title_pressed.emit())
 
 
@@ -481,7 +593,8 @@ static func rating(s: Dictionary, t: float) -> Array:
 
 
 func show_clear(n: int, choices: Array) -> void:
-	var v := _new_screen(1.0, 0.90)
+	var v := _new_screen(1.0)
+	redo = func() -> void: show_clear(n, choices)
 	var s := sim.stats
 	var r := rating(s, sim.time)
 	var top := HBoxContainer.new()
@@ -492,9 +605,9 @@ func show_clear(n: int, choices: Array) -> void:
 	head.add_theme_constant_override("separation", 4)
 	head.alignment = BoxContainer.ALIGNMENT_CENTER
 	top.add_child(head)
-	_label(head, "FLOOR %d CLOSED" % n, 22, BRASS, bold)
-	_label(head, r[0], 80, IVORY, serif)
-	_label(head, r[1], 20, DIM)
+	_label(head, "FLOOR %d CLOSED" % n, 22, look.accent, look.bold)
+	_heading(head, r[0], 76, look.text)
+	_label(head, r[1], 18, look.dim)
 	_gap(head, 14)
 	var acc := 0 if s.shots == 0 else int(100.0 * s.hits / s.shots)
 	var row := HBoxContainer.new()
@@ -504,11 +617,11 @@ func show_clear(n: int, choices: Array) -> void:
 		var c := VBoxContainer.new()
 		c.add_theme_constant_override("separation", -2)
 		row.add_child(c)
-		_label(c, q[0], 36, IVORY, bold)
-		_label(c, q[1], 16, DIM)
+		_label(c, q[0], 34, look.text, look.bold)
+		_label(c, q[1], 15, look.dim)
 	_workbench(top)
 	_gap(v, 16)
-	_label(v, "Choose one for the next floor", 22, BRASS, bold)
+	_label(v, look.heading("Choose one for the next floor"), 22, look.accent, look.bold)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 20)
 	v.add_child(h)
@@ -581,25 +694,15 @@ func _lay_out(key: String) -> void:
 func _card(parent: Node, key: String) -> Button:
 	var pk: Dictionary = Sim.PERKS[key]
 	var own: bool = pk.kind != "self"
-	var col := BRASS if own else TEAL
+	var col := look.accent if own else look.accent2
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(350, 250)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for st: String in ["normal", "hover", "pressed", "focus"]:
-		var s := StyleBoxFlat.new()
-		s.bg_color = Color(0.055, 0.063, 0.082, 0.96) if st == "normal" else Color(0.105, 0.115, 0.145, 0.98)
-		s.border_color = Color(col, 0.45) if st == "normal" else col
-		s.set_border_width_all(1)
-		s.border_width_top = 6
-		if st == "focus":
-			s.draw_center = false
-			s.set_border_width_all(2)
-			s.border_width_top = 6
-		b.add_theme_stylebox_override(st, s)
 	b.pressed.connect(func() -> void: perk_chosen.emit(key))
 	b.mouse_entered.connect(func() -> void: _lay_out(key))
 	b.focus_entered.connect(func() -> void: _lay_out(key))
 	parent.add_child(b)
+	_paint(b, false, 0.0, func(c: Control, st: int) -> void: look.card(c, st, own))
 	var m := MarginContainer.new()
 	m.set_anchors_preset(Control.PRESET_FULL_RECT)
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -617,7 +720,7 @@ func _card(parent: Node, key: String) -> Button:
 	var art := Control.new()
 	art.custom_minimum_size = Vector2(64, 64)
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art.draw.connect(func() -> void: Status.icon(art, key, Vector2(32, 32), 27.0, col))
+	art.draw.connect(func() -> void: Icons.icon(art, key, Vector2(32, 32), 27.0, col))
 	h.add_child(art)
 	var side := VBoxContainer.new()
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -625,11 +728,11 @@ func _card(parent: Node, key: String) -> Button:
 	side.add_theme_constant_override("separation", 0)
 	side.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(side)
-	_label(side, "%s attachment" % Sim.WEAPONS[sim.own].name if own else "Ability", 16, col, bold)
+	_label(side, "%s attachment" % Sim.WEAPONS[sim.own].name if own else "Ability", 16, col, look.bold)
 	var have: int = sim.perks.get(key, 0)
 	if pk.max > 1:
-		_label(side, "Level %d of %d" % [have + 1, pk.max], 16, DIM)
-	for t: Array in [[pk.name, 30, IVORY, serif], [pk.desc, 19, Color(IVORY, 0.78), sans]]:
+		_label(side, "Level %d of %d" % [have + 1, pk.max], 16, look.on_card_dim)
+	for t: Array in [[look.heading(pk.name), 27, look.on_card, look.bold], [pk.desc, 18, look.on_card_dim, look.body]]:
 		var l := _label(v, t[0], t[1], t[2], t[3])
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL

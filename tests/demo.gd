@@ -1,6 +1,6 @@
 extends SceneTree
 ## Runs the real game in a window with a scripted player, saving screenshots and frame timing.
-##   godot --path . --script tests/demo.gd -- <out dir> <floor> <mode: sneak|fight|title|menus>
+##   godot --path . --script tests/demo.gd -- <out dir> <floor> <mode: sneak|fight|title|menus> <character 0-3> <interface 0-2>
 
 var out := ""
 var floor_no := 1
@@ -39,9 +39,12 @@ func _process(dt: float) -> bool:
 	if clock == 0.0:
 		seed(7)
 		var a := OS.get_cmdline_user_args()
+		main.keep = false
 		if a.size() > 3:
 			main.partner = int(a[3])
 			main._choose(0)
+		if a.size() > 4 and a[4].is_valid_int():
+			main.hud.wear(int(a[4]))
 		if mode != "title":
 			main._new_run()
 			main.floor_no = floor_no

@@ -19,6 +19,80 @@ const PARTNERS := [
 	{"model": "player_bull", "name": "The Broker", "line": "Rubber bull mask, varsity jacket. The market only goes up.", "gun": "bat", "arm": "Baseball bat"},
 ]
 
+## The haircuts each of them can choose between (grown by tools/Groom.cs). The first is the usual one.
+const CUTS := {
+	"player_suit": ["long", "slick", "curtain", "knot", "pony", "side"],
+	"player_red": ["quiff", "tousle", "mohawk", "mullet", "curtain", "buzz"],
+	"player_coat": ["coil", "afro", "locs", "fade", "mohawk", "buzz"],
+}
+## live: simulated strand by strand. spread and frizz: how loosely strands stand round each guide hair.
+const STYLES := {
+	"long": {"name": "Swept back", "live": true, "stiff": 1.0, "gloss": 1.4},
+	"slick": {"name": "Slicked", "gloss": 1.8, "frizz": 0.0005},
+	"curtain": {"name": "Curtains", "live": true, "stiff": 1.3, "gloss": 1.3},
+	"knot": {"name": "Top knot", "gloss": 1.4, "frizz": 0.0008},
+	"pony": {"name": "Ponytail", "live": true, "stiff": 0.8, "gloss": 1.4},
+	"side": {"name": "Side parting", "gloss": 1.2},
+	"quiff": {"name": "Quiff", "gloss": 1.1, "spread": 0.0021, "frizz": 0.0008},
+	"tousle": {"name": "Slept in it", "gloss": 0.9, "frizz": 0.0013},
+	"mohawk": {"name": "Mohawk", "gloss": 0.9, "spread": 0.0020, "frizz": 0.0008},
+	"mullet": {"name": "Mullet", "live": true, "stiff": 1.4, "gloss": 1.0},
+	"buzz": {"name": "Buzz cut", "gloss": 0.6, "spread": 0.0016, "frizz": 0.0003},
+	"coil": {"name": "Coils", "gloss": 0.8, "spread": 0.0030, "frizz": 0.0022},
+	"afro": {"name": "Afro", "gloss": 0.7, "spread": 0.0036, "frizz": 0.0034},
+	"locs": {"name": "Locs", "live": true, "stiff": 0.9, "gloss": 0.7, "spread": 0.0012, "frizz": 0.0006},
+	"fade": {"name": "Skin fade", "gloss": 0.8, "spread": 0.0024, "frizz": 0.0016},
+}
+## [name, at the roots, at the tips, whether the beard matches]. The first keeps the colour they were born with.
+const DYES := [["Natural", "", "", true], ["Ink", "060505", "120f10", true], ["Chestnut", "241208", "4a2812", true], ["Copper", "3c1407", "8a3812", true],
+	["Straw", "5a3f1c", "a88347", true], ["Silver", "5c5b5a", "a3a29f", true], ["Bleach", "4a3a22", "e3d6b4", false], ["Oxblood", "24040a", "7a0f20", false], ["Cobalt", "06102c", "1a47a8", false]]
+## The Broker's hair is under a mask, so he picks the mask's hide instead: [name, hide, where worn, forelock, muzzle].
+const HIDES := [["Chestnut", "4a2b1b", "7a4a30", "3b2116", "8f6a58"], ["Black Angus", "141315", "3a383c", "0a0a0b", "4a4244"], ["Charolais", "cfc3ac", "efe6d2", "b8a888", "c89a88"],
+	["Red Poll", "6e1c10", "a03a24", "52120a", "a87060"], ["Gilt", "a87c2c", "e8c670", "8a6220", "c9a24e"]]
+
+## What the player has picked: model -> [haircut or 0, dye or hide]. Saved with the game.
+static var picked := {}
+
+
+static func pick(model: String) -> Array:
+	return picked.get(model, [0, 0])
+
+
+## How many choices there are of each: [haircuts, colours].
+static func range_of(model: String) -> Array:
+	return [CUTS[model].size(), DYES.size()] if CUTS.has(model) else [1, HIDES.size()]
+
+
+static func names_of(model: String) -> Array:
+	var p := pick(model)
+	return [STYLES[CUTS[model][p[0]]].name, DYES[p[1]][0]] if CUTS.has(model) else ["", HIDES[p[1]][0]]
+
+
+## Everything Hair needs to draw this person's hair.
+static func haircut(model: String) -> Dictionary:
+	var l: Dictionary = LOOKS[model].hair.duplicate()
+	if CUTS.has(model):
+		var p := pick(model)
+		l.style = CUTS[model][p[0]]
+		l.merge(STYLES[l.style], true)
+		var dye: Array = DYES[p[1]]
+		if dye[1] != "":
+			if not dye[3]:
+				l.beard_root = Color(l.root)
+				l.beard_tip = Color(l.tip)
+			l.root = dye[1]
+			l.tip = dye[2]
+	l.root = Color(l.root)
+	l.tip = Color(l.tip)
+	return l
+
+
+## Parts of the bull mask to paint, for Models.gun.
+static func hide(model: String) -> Dictionary:
+	var h: Array = HIDES[pick(model)[1]]
+	return {1: [1, h[1], 0.62 if h[0] != "Gilt" else 0.3, 0.0 if h[0] != "Gilt" else 0.6, h[2], 0.8], 4: [1, h[3], 0.70, 0.0, h[2], 0.6], 2: [1, h[4], 0.44, 0.0, h[2], 0.7]}
+
+
 ## Which gun a player model carries.
 static func gun(model: String) -> String:
 	for p in PARTNERS:
@@ -31,17 +105,17 @@ static func gun(model: String) -> String:
 const LOOKS := {
 	"player_suit": {
 		"skin": "skin_mid", "tint": "f0dccd", "eye": "eye_brown", "shadow": 0.85, "scalp": 0.95, "tie": true,
-		"hair": {"root": "0e0906", "tip": "21150e", "live": true, "stiff": 1.0, "gloss": 1.4},
+		"hair": {"root": "0e0906", "tip": "21150e"},
 		"wear": {4: ["suit", "1f2025", WOOL, 1.0], 5: ["suit", "1a1b20", WOOL, 1.0], 2: ["suit", "131316", COTTON, 1.0], 3: ["", "191a21", SILK, 0.0], 6: ["shoes4", "1a100b", LEATHER, 0.0]},
 	},
 	"player_red": {
 		"skin": "skin_light", "tint": "f0d8c6", "eye": "eye_blue", "shadow": 0.5, "scalp": 0.8,
-		"hair": {"root": "2a1a0c", "tip": "52361b", "gloss": 0.9, "spread": 0.0028, "frizz": 0.0014}, "lens": "c22a3a",
+		"hair": {"root": "3a240f", "tip": "8a5f2c"}, "lens": "c22a3a",
 		"wear": {4: ["field", "8e0f12", LEATHER, 1.0], 5: ["field", "23272a", COTTON, 1.0], 2: ["field", "8d2a5e", PRINT, 1.0, "4a4f6a"], 6: ["shoes1", "20130c", LEATHER, 1.0]},
 	},
 	"player_coat": {
 		"skin": "skin_mid", "tint": "a07c62", "eye": "eye_brown", "shadow": 0.75, "scalp": 0.9, "chrome": 1.0,
-		"hair": {"root": "080706", "tip": "171210", "gloss": 0.8, "spread": 0.0030, "frizz": 0.0022},
+		"hair": {"root": "080706", "tip": "171210"},
 		"wear": {4: ["field", "0e0f11", LEATHER, 1.0], 5: ["field", "101113", COTTON, 1.0], 2: ["", "77736b", COTTON, 0.0], 6: ["shoes3", "0c0c0e", LEATHER, 0.0], 13: ["", "111316", ARMOUR, 0.0]},
 	},
 	"player_bull": {
@@ -83,11 +157,11 @@ const LOOKS := {
 	},
 	"target_a": {
 		"skin": "skin_old", "tint": "f4dccf", "eye": "eye_blue", "shadow": 0.0, "scalp": 0.5, "hair": {"root": "8a857c", "tip": "b5afa5"}, "lens": "2a2f33",
-		"wear": {4: ["", "a89c80", WOOL, 0.0], 5: ["", "a09478", WOOL, 0.0], 2: ["double", "33405a", COTTON, 1.0], 3: ["double", "b8924c", SILK, 0.4], 6: ["shoes1", "3a2012", LEATHER, 1.0]},
+		"wear": {4: ["", "7f7458", WOOL, 0.0], 5: ["", "786d52", WOOL, 0.0], 2: ["double", "33405a", COTTON, 1.0], 3: ["double", "b8924c", SILK, 0.4], 6: ["shoes1", "3a2012", LEATHER, 1.0]},
 	},
 	"target_b": {
 		"skin": "skin_old", "tint": "efd8c8", "eye": "eye_brown", "shadow": 0.6, "scalp": 0.6, "hair": {"root": "49453f", "tip": "686259", "gloss": 1.0},
-		"wear": {4: ["suit", "b3a88f", WOOL, 1.0], 5: ["suit", "a89d85", WOOL, 1.0], 2: ["suit", "2a3040", COTTON, 1.0], 3: ["suit", "b8924c", SILK, 0.4], 6: ["shoes1", "3a2012", LEATHER, 1.0]},
+		"wear": {4: ["suit", "8c8066", WOOL, 1.0], 5: ["suit", "82765d", WOOL, 1.0], 2: ["suit", "2a3040", COTTON, 1.0], 3: ["suit", "b8924c", SILK, 0.4], 6: ["shoes1", "3a2012", LEATHER, 1.0]},
 	},
 }
 
@@ -101,10 +175,12 @@ static func tex(name: String) -> Texture2D:
 
 ## Materials for each surface of a model, given what `Models.fetch` returned.
 static func dress(model: String, d: Dictionary) -> Array:
-	if dressed.has(model):
-		return dressed[model]
+	var key := "%s %s" % [model, pick(model)]
+	if dressed.has(key):
+		return dressed[key]
 	var look: Dictionary = LOOKS[model]
-	var hair := Color(look.hair.tip).lerp(Color(look.hair.root), 0.5)
+	var cut := haircut(model)
+	var hair := (cut.get("beard_tip", cut.tip) as Color).lerp(cut.get("beard_root", cut.root), 0.5)
 	var out := []
 	for i in d.slots.size():
 		var s: int = d.slots[i]
@@ -114,7 +190,7 @@ static func dress(model: String, d: Dictionary) -> Array:
 			continue
 		match s:
 			Models.SKIN: out.append(_skin(look, hair, d))
-			Models.HAIR: out.append(_cap(look.hair))
+			Models.HAIR: out.append(cap(cut))
 			Models.EYE: out.append(_eye(look.eye))
 			Models.BROW: out.append(_card(look.get("brow", "eyebrow001"), hair.darkened(0.25)))
 			Models.LASH: out.append(_card("lash", Color("0a0706")))
@@ -123,7 +199,7 @@ static func dress(model: String, d: Dictionary) -> Array:
 			Models.BUTTON: out.append(Models.plain(Color("0b0b0c"), 0.35))
 			Models.METAL: out.append(Models.plain(Color("8b8f96"), 0.28, 0.95))
 			_: out.append(Models.plain(Color(look.get("gear", "16181b")), 0.6))
-	dressed[model] = out
+	dressed[key] = out
 	return out
 
 
@@ -159,11 +235,11 @@ static func _skin(look: Dictionary, hair: Color, d: Dictionary) -> ShaderMateria
 	return m
 
 
-static func _cap(h: Dictionary) -> ShaderMaterial:
+static func cap(h: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/hair_cap.gdshader")
-	m.set_shader_parameter("root_color", Color(h.root))
-	m.set_shader_parameter("tip_color", Color(h.tip))
+	m.set_shader_parameter("root_color", h.root)
+	m.set_shader_parameter("tip_color", h.tip)
 	return m
 
 

@@ -2,7 +2,7 @@ extends SceneTree
 ## Film strips of every strike, finisher and bat swing, with an opponent and the ragdoll they become:
 ##   godot --path . --script tests/moves.gd -- <out dir> <player model> <move,move,...>
 const N := 10
-const S := 300
+const S := 420
 var out := ""
 var model := ""
 var list := PackedStringArray()
@@ -16,6 +16,8 @@ var sheet: Image
 var level: Level
 var t := 0.0
 var col := 0
+var close := false
+var turn := 0.0               # which way a roll goes
 const AT := Vector3(8, 0, 10)
 
 
@@ -24,6 +26,8 @@ func _initialize() -> void:
 	out = a[0]
 	model = a[1]
 	list = a[2].split(",")
+	close = a.size() > 3 and a[3] == "close"
+	turn = float(a[4]) if a.size() > 4 else 0.0
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(800, 800)
 	var e := WorldEnvironment.new()
@@ -73,7 +77,7 @@ func _start() -> void:
 	root.add_child(hero)
 	root.add_child(foe)
 	var m := list[row]
-	var gap: float = Sim.FINISHERS[m].gap if Sim.FINISHERS.has(m) else 1.05
+	var gap: float = Sim.FINISHERS[m].gap if Sim.FINISHERS.has(m) else Sim.SILENT[m].gap if Sim.SILENT.has(m) else 1.05
 	hero.position = AT
 	foe.position = AT + Vector3(gap, 0, 0)
 	hero.want_ready = 1.0
@@ -83,7 +87,11 @@ func _start() -> void:
 		foe.reel_want = 1.0
 	for i in 40:
 		hero.animate(1.0 / 60.0, Vector2.ZERO, 0.0)
-		foe.animate(1.0 / 60.0, Vector2.ZERO, 0.0 if m == "suplex" else PI)
+		foe.animate(1.0 / 60.0, Vector2.ZERO, 0.0 if m == "suplex" or Sim.SILENT.has(m) else PI)
+	foe.visible = m != "roll"
+	if Sim.SILENT.has(m):
+		hero.foe = foe
+		foe.foe = hero
 	t = 0.0
 	col = 0
 
@@ -93,14 +101,18 @@ func _process(_dt: float) -> bool:
 		_start()
 	var m := list[row]
 	var fin: bool = Sim.FINISHERS.has(m)
-	var len_: float = Sim.FINISHERS[m].len if fin else Sim.WEAPONS.bat.swing if m == "swing" else Sim.STRIKES[m].len
-	var hit: float = Sim.FINISHERS[m].hit if fin else 0.40 if m == "swing" else Sim.STRIKES[m].hit
-	var total := len_ + (0.5 if fin or m == "swing" else 0.1)
+	var quiet: bool = Sim.SILENT.has(m)
+	var len_: float = Sim.SILENT[m].len if quiet else Sim.ROLL if m == "roll" else Sim.FINISHERS[m].len if fin else Sim.WEAPONS.bat.swing if m == "swing" else Sim.STRIKES[m].len
+	var hit: float = Sim.SILENT[m].hit if quiet else 9.0 if m == "roll" else Sim.FINISHERS[m].hit if fin else 0.40 if m == "swing" else Sim.STRIKES[m].hit
+	var total := len_ + (0.5 if fin or m == "swing" else 0.3 if quiet else 0.0 if m == "roll" else 0.1)
 	var dt := total / (N - 1) / 4.0
 	if f % 5 != 4:
 		t += dt
 		var k := minf(t / len_, 1.0)
-		hero.move = m if k < 1.0 else ""
+		hero.move = m if k < 1.0 and m != "roll" else ""
+		if m == "roll":
+			hero.roll = maxf(0.001, 1.0 - k)
+			hero.roll_dir = Vector2.RIGHT.rotated(turn)
 		hero.move_k = k
 		hero.animate(dt, Vector2.ZERO, 0.0)
 		if doll:
@@ -109,14 +121,22 @@ func _process(_dt: float) -> bool:
 		else:
 			if fin:
 				foe.carry = {"move": m, "k": k / hit, "by": hero.global_position, "dir": Vector3.RIGHT}
-			foe.animate(dt, Vector2.ZERO, 0.0 if m == "suplex" else PI)
-			if k >= hit and (fin or m == "swing"):
+			if quiet:
+				foe.move = "got_" + m
+				foe.move_k = k
+			foe.animate(dt, Vector2.ZERO, 0.0 if m == "suplex" or quiet else PI)
+			if k >= hit and (fin or quiet or m == "swing"):
 				doll = foe.collapse(level, Vector2.ZERO)
 				Moves.launch(doll, m, Vector3.RIGHT)
+				foe.snapped = 1.2 if m == "snap" else 0.0
+				hero.foe = null
 			elif k >= hit and foe.reel_want == 0.0:
 				foe.reel_kind = "down" if m == "teep" else "daze"
 				foe.reel_want = 1.0
-		cam.look_at_from_position(AT + Vector3(0.35, 2.3, 5.4), AT + Vector3(0.35, 0.95, 0))
+		if close:
+			cam.look_at_from_position(AT + (Vector3(2.3, 2.1, 2.9) if m != "roll" else Vector3(0.6, 1.5, 3.8)), AT + Vector3(0.15, 0.95 if m != "roll" else 0.6, 0))
+		else:
+			cam.look_at_from_position(AT + Vector3(0.35, 2.3, 5.4), AT + Vector3(0.35, 0.95, 0))
 	else:
 		var img := root.get_texture().get_image()
 		img.convert(Image.FORMAT_RGB8)
@@ -130,6 +150,6 @@ func _process(_dt: float) -> bool:
 		row += 1
 		f = 0
 		if row >= list.size():
-			sheet.save_png("%s/moves_%s_%s.png" % [out, model, list[0]])
+			sheet.save_png("%s/moves_%s_%s%s.png" % [out, model, list[0], "_close" if close else ""])
 			return true
 	return false

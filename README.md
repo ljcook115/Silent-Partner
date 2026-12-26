@@ -7,19 +7,23 @@ Top-down 3D stealth action in Godot 4.8. Double-click `Play.cmd` to play, or imp
 | File | What it does |
 | --- | --- |
 | `scripts/sim.gd` | All rules: player, guards, combat, accuracy, cover, vaulting, perks. Tuning numbers are at the top |
-| `scripts/level.gd` | Random floor generator, wall materials, line of sight, pathfinding |
+| `scripts/level.gd` | Random floor generator, wall materials, window panes, line of sight, pathfinding |
+| `scripts/masonry.gd` | The exact shape of every inside wall: where it starts, stops and turns, so nothing sticks out at a corner |
 | `scripts/main.gd` | Game flow, input, camera, effects. Turns rule events into animation, ragdolls and sound |
-| `scripts/figure.gd` | Character animation: foot planting, arms, leaning, vaulting, weapons in hand and their attachments |
-| `scripts/moves.gd` | Fight choreography: strikes, finishers, bat swings and how people reel, as keyed poses |
+| `scripts/figure.gd` | Character animation: foot planting, arms, finger poses, hands on other people, rolling, vaulting, weapons in hand and their attachments |
+| `scripts/moves.gd` | Fight choreography: strikes, finishers, chokes, neck snaps, bat swings and how people reel, as keyed poses |
 | `scripts/torso.gd` | The outline of each clothed body, so arms and guns rest against it |
 | `scripts/ragdoll.gd` | Falling bodies, including through glass |
 | `scripts/gore.gd` | Blood spatter, pools, footprints, bullet holes, broken glass |
 | `scripts/vision.gd` | Darkens whatever the player's character can't see |
 | `scripts/level_view.gd`, `decor.gd`, `flora.gd` | Builds the 3D floor, the wall finishes and pictures, and the fractal plants |
-| `scripts/models.gd`, `wardrobe.gd` | Loads people and guns. Clothes, skin and hair colours are in the wardrobe |
+| `scripts/models.gd`, `wardrobe.gd` | Loads people and guns. Clothes, skin, haircuts, hair colours and mask hides are in the wardrobe |
 | `scripts/props.gd` | Loads the furniture and worn accessories made in Blender. Every furniture colour and finish is in its table |
 | `scripts/hair.gd` | Strand hair. Long styles are simulated on the graphics card by `shaders/hair_sim.glsl` |
-| `scripts/hud.gd`, `status.gd`, `light_meter.gd`, `radar.gd`, `overlay.gd` | Menus and upgrade cards, weapons and ammo, the light meter, radar, crosshair and prompts |
+| `scripts/story.gd` | Every line anybody says: the lift phone calls, the targets on each floor, and what guards shout |
+| `scripts/hud.gd`, `overlay.gd`, `radar.gd` | What the menus and readouts have to say, the crosshair, prompts and speech, and the radar |
+| `scripts/look.gd`, `look_paper.gd`, `look_neon.gd`, `look_clean.gd` | How all of that is drawn. Three directions: Paper Trail, After Hours and Nothing Personal. F2 switches between them |
+| `scripts/icons.gd` | Pictures of weapons and upgrades, shared by every interface |
 | `scripts/lighting.gd`, `light_panel.gd` | Every lighting setting with its range and default, and the F1 window that adjusts them |
 | `scripts/sound.gd` | Layered music mix that follows the tension, silenced shots, positional effects |
 
@@ -51,19 +55,22 @@ The `.blend` files are for looking at. Changes made in them are not read back in
 
 `tools/make_audio.ps1` rebuilds music and effects. Edit the note patterns there, or add `-fx` for effects only. Loudness and equaliser settings are in `tools/Synth.cs`. `tools/check_audio.ps1` measures every sound and the music in each state.
 
+`tools/make_trailer.ps1` films the gameplay trailer: the game acts out each shot in `tools/trailer.gd`, and [ffmpeg](https://ffmpeg.org/) cuts them to the music. Add `-shots guns,bat` to film only those again. The result goes in `build/`.
+
 ## Tests
 
 | Command | Checks |
 | --- | --- |
-| `tests/run.ps1` | Rules, floor generation, and bots that play random floors |
-| `tests/keys.gd` | Real keyboard and mouse input |
+| `tests/run.ps1` | Rules, floor generation, how walls and windows join on 120 floors, and bots that play random floors |
+| `tests/keys.gd` | Real keyboard and mouse input, the lift phone, and that the camera stays on a finisher |
 | `tests/lighting.gd` | The lighting window, and that every control changes the picture |
-| `tests/ui.gd` | Every screen and upgrade card: no text leaves its box |
-| `tests/moves.gd` | Film strips of every strike, finisher and swing |
+| `tests/ui.gd` | Every screen and upgrade card, in each of the three interfaces: no text leaves its box |
+| `tests/moves.gd` | Film strips of every strike, finisher, choke, roll and swing |
 | `tests/arms.gd` | Arms and hands stay outside the body in every pose |
 | `tests/drops.gd` | Everyone drops their own gun when they die, and guards' guns can be picked up |
 | `tests/sound.gd` | Records the game's output and checks the balance |
 | `tests/guns.gd` | Renders each gun from four sides |
+| `tests/walls.gd` | Draws whole floors from above, and close-ups of the places where walls meet |
 | `tests/portrait.gd` | Renders characters up close in a studio |
 | `tests/demo.gd` | Plays the game in a window and saves screenshots and frame times |
 

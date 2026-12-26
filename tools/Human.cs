@@ -38,13 +38,16 @@ public class Person {
     public string Name; public double Height = 1.8, Age = 30, Muscle = .7, Weight = .5, Tall = .5, Ideal = .6; public bool Woman;
     public double Cauc = 1, Afr = 0, Asian = 0; public Dictionary<string, double> Face = new Dictionary<string, double>();
     public List<string[]> Wear = new List<string[]>(); // clothes name, then "component:slot" picks
-    public string Brow = "eyebrow001"; public string Extra = ""; public double Slim = .06; public string Style = "crop"; public string Beard = "";
+    public string Brow = "eyebrow001"; public string Extra = ""; public double Slim = .14; public string Style = "crop"; public string Beard = ""; public bool Fine; // smoother mesh, for people seen up close
+    public string[] Styles; // hairstyles to choose from: written to their own files, the first is the usual one
 }
 
 public static partial class Human {
     public const int SKIN = 0, CAP = 1, SHIRT = 2, TIE = 3, JACKET = 4, TROUSER = 5, SHOE = 6, GEAR = 7, METAL = 8, EYE = 9, BROW = 10, LENS = 11, FRAME = 12, PLATE = 13, LASH = 14, BUTTON = 15;
-    // Bones 0-16 match Figure's enum. Then helpers: forearm twist, toes, collarbones, six tie links, six jacket panels of two, and the curl of each hand's fingers.
-    public const int TWIST = 17, TOE = 19, CLAV = 21, TIEB = 23, TAIL = 29, GRIP = 41, BONES = 43;
+    // Bones 0-16 match Figure's enum. Then helpers: forearm twist, toes, collarbones, six tie links, six jacket panels of two, and where each fist closes.
+    // HALF bones sit in elbows, knees, shoulders and hips and take half of each bend, so limbs keep their thickness.
+    // FING is thumb to little finger, three joints each, right hand then left.
+    public const int TWIST = 17, TOE = 19, CLAV = 21, TIEB = 23, TAIL = 29, GRIP = 41, HALF = 43, FING = 51, BONES = 81;
     public static string Src;
     static Obj Body; static Dictionary<string, int[]> Cube = new Dictionary<string, int[]>();
     static List<string> Names = new List<string>(); static Dictionary<string, int> Id = new Dictionary<string, int>(); static int[] Dad; static object[] HeadAt;
@@ -125,7 +128,7 @@ public static partial class Human {
         double[] s = new double[BONES]; bool r = n.EndsWith(".R"); int a = r ? 0 : 3, one = r ? 0 : 1;
         if (n.StartsWith("clavicle")) { s[CLAV + one] = .6; s[2] = .4; } else if (n.StartsWith("shoulder")) { s[CLAV + one] = .75; s[5 + a] = .25; }
         else if (n.StartsWith("upperarm")) s[5 + a] = 1; else if (n.StartsWith("lowerarm01")) { s[6 + a] = .8; s[TWIST + one] = .2; } else if (n.StartsWith("lowerarm02")) s[TWIST + one] = 1;
-        else if (n.StartsWith("finger") && n[6] != '1' && n[8] != '1') s[GRIP + one] = 1; else if (n.StartsWith("wrist") || n.StartsWith("metacarpal") || n.StartsWith("finger")) s[7 + a] = 1;
+        else if (n.StartsWith("finger")) s[FING + one * 15 + (n[6] - '1') * 3 + (n[8] - '1')] = 1; else if (n.StartsWith("wrist") || n.StartsWith("metacarpal")) s[7 + a] = 1;
         else if (n.StartsWith("pelvis") || n == "root" || n == "spine05") s[0] = 1; else if (n == "spine04") { s[0] = .45; s[1] = .55; } else if (n == "spine03") { s[1] = .9; s[2] = .1; } else if (n == "spine02") { s[1] = .3; s[2] = .7; }
         else if (n == "spine01" || n.StartsWith("breast")) s[2] = 1; else if (n == "neck01") { s[2] = .3; s[3] = .7; } else if (n == "neck02") s[3] = 1; else if (n == "neck03") { s[3] = .7; s[4] = .3; }
         else if (n.StartsWith("upperleg")) s[11 + a] = 1; else if (n.StartsWith("lowerleg")) s[12 + a] = 1; else if (n.StartsWith("foot")) s[13 + a] = 1; else if (n.StartsWith("toe")) s[TOE + one] = 1; else s[4] = 1; return s;
@@ -166,7 +169,9 @@ public static partial class Human {
             j[TWIST + s] = j[6 + s * 3] + d * (r.Fore * .5); j[CLAV + s] = up(J("clavicle" + e)); j[TOE + s] = j[13 + s * 3] + (J("toe2-1" + e) - J("foot" + e));
         }
         r.M = new Aff[Names.Count]; bool[] done = new bool[Names.Count]; for (int i = 0; i < Names.Count; i++) Solve(r, h, i, done, lift, k);
-        for (int s = 0; s < 2; s++) { V g = new V(); for (int f = 2; f < 6; f++) { int b = Id["finger" + f + "-2" + (s == 0 ? ".R" : ".L")]; g = g + r.M[Dad[b]].At(h[b]) * .25; } j[GRIP + s] = g; } return r;
+        for (int s = 0; s < 2; s++) { V g = new V(); for (int f = 2; f < 6; f++) { int b = Id["finger" + f + "-2" + (s == 0 ? ".R" : ".L")]; g = g + r.M[Dad[b]].At(h[b]) * .25; } j[GRIP + s] = g;
+            for (int f = 0; f < 5; f++) for (int q = 0; q < 3; q++) { int b = Id["finger" + (f + 1) + "-" + (q + 1) + (s == 0 ? ".R" : ".L")]; j[FING + s * 15 + f * 3 + q] = r.M[Dad[b]].At(h[b]); }
+            j[HALF + s] = j[6 + s * 3]; j[HALF + 2 + s] = j[12 + s * 3]; j[HALF + 4 + s] = j[5 + s * 3]; j[HALF + 6 + s] = j[11 + s * 3]; } return r;
     }
 
     static void Solve(Rest r, V[] h, int b, bool[] done, V lift, Person k) {
@@ -236,6 +241,7 @@ public static partial class Human {
                 HashSet<int> want = new HashSet<int>(); int from = 999; foreach (string[] s in g) { if (s[0].EndsWith("+")) from = int.Parse(s[0].TrimEnd('+')); else want.Add(int.Parse(s[0])); } int[] comp = cs[c].O.Comp;
                 Bit bit = Cut(cs[c].O, p, n, p, w, g.Key, delegate (int f) { return want.Contains(comp[f]) || comp[f] >= from; }); bit.Mean = Bright(cs[c].Tex, bit); bit.Tex = cs[c].Tex; bits.Add(bit); }
         }
+        if (k.Fine) foreach (Bit b in bits) if (b.Mat == SKIN || b.Mat == JACKET || b.Mat == TROUSER) { Round(b); if (b.Mat != SKIN && b.T.Count < 60000) Round(b); } else if (b.Mat == SHIRT) for (int i = 0; i < b.P.Count; i++) b.P[i] = b.P[i] - b.N[i] * (.007 * Smooth(.0, .14, r.J[3].y - b.P[i].y)); // tucked in, so the rounder jacket stays outside it
         Slim(k, r, bits); Finish(k, r, bits, bp, bw); Groom(k, r, m, bp, bn, bw, bits, dir); Save(Path.Combine(dir, k.Name + ".bin"), bits, r, k);
     }
 
@@ -253,7 +259,7 @@ public static partial class Human {
     static void Finish(Person k, Rest r, List<Bit> bits, V[] bp, double[][] bw) {
         for (int i = 0; i < 6; i++) { r.J[TIEB + i] = new V(.1, r.J[3].y - .06 - i * .075, 0); double a = new double[] { .42, -.42, 1.57, -1.57, 2.72, -2.72 }[i]; r.J[TAIL + i * 2] = new V(Math.Cos(a) * .13, r.J[0].y + .02, Math.Sin(a) * .165); r.J[TAIL + i * 2 + 1] = r.J[TAIL + i * 2] - new V(0, .24, 0); }
         if (k.Extra == "tie") LongTie(r, bits); if (k.Extra == "coat") Coat(r, bits, bp, bw); if (k.Extra == "vest") Vest(r, bits);
-        foreach (Bit b in bits) if (b.Mat == JACKET || b.Mat == BUTTON) Hem(b, r);
+        foreach (Bit b in bits) if (b.Mat == JACKET || b.Mat == BUTTON) Hem(b, r); foreach (Bit b in bits) Halve(b);
     }
     // Hands the skirt of a jacket or coat over to the six swinging panels.
     static void Hem(Bit b, Rest r) {
@@ -261,6 +267,20 @@ public static partial class Human {
         for (int i = 0; i < b.P.Count; i++) { V p = b.P[i]; double[] w = b.W[i]; if (w[7] + w[10] + w[GRIP] + w[GRIP + 1] + w[6] + w[9] + w[TWIST] + w[TWIST + 1] + w[5] + w[8] > .3) continue; double t = Smooth(top, top - .13, p.y); if (t <= 0) continue; for (int n = 0; n < BONES; n++) w[n] *= 1 - t;
             double a = Math.Atan2(Math.Abs(p.z) / .165, p.x / .13); int side = p.z >= 0 ? 0 : 1; double low = Smooth(r.J[TAIL + 1].y + .07, r.J[TAIL + 1].y - .07, p.y);
             for (int q = 0; q < 3; q++) { double s = q == 0 ? 1 - Smooth(az[0], az[1], a) : q == 1 ? Smooth(az[0], az[1], a) * (1 - Smooth(az[1], az[2], a)) : Smooth(az[1], az[2], a); int bone = TAIL + (q * 2 + side) * 2; w[bone] += t * s * (1 - low); w[bone + 1] += t * s * low; } }
+    }
+
+    // Where two bones share a vertex, the half-bend bone between them takes the shared part.
+    static void Halve(Bit b) {
+        int[,] pair = { { 5, 6, 0 }, { 8, 9, 1 }, { 11, 12, 2 }, { 14, 15, 3 }, { CLAV, 5, 4 }, { CLAV + 1, 8, 5 }, { 2, 5, 4 }, { 2, 8, 5 }, { 0, 11, 6 }, { 0, 14, 7 } };
+        foreach (double[] w in b.W) for (int i = 0; i < pair.GetLength(0); i++) { double m = Math.Min(w[pair[i, 0]], w[pair[i, 1]]) * (i < 4 ? 1 : .8); w[pair[i, 0]] -= m; w[pair[i, 1]] -= m; w[HALF + pair[i, 2]] += m * 2; }
+    }
+    // Splits every triangle in four and rounds the new points out toward the curve the normals describe.
+    static void Round(Bit b) {
+        Dictionary<long, int> mid = new Dictionary<long, int>(); List<int> t = new List<int>(b.T.Count * 4);
+        Func<int, int, int> half = delegate (int x, int y) { long key = x < y ? ((long)x << 32) | (uint)y : ((long)y << 32) | (uint)x; int v; if (mid.TryGetValue(key, out v)) return v; v = b.P.Count; mid[key] = v;
+            V m = (b.P[x] + b.P[y]) * .5, a = m - b.N[x] * (m - b.P[x]).Dot(b.N[x]), c = m - b.N[y] * (m - b.P[y]).Dot(b.N[y]); double bend = b.N[x].Dot(b.N[y]); b.P.Add(m + ((a + c) * .5 - m) * (bend > .2 ? .8 : 0)); b.N.Add(Unit(b.N[x] + b.N[y])); b.R.Add((b.R[x] + b.R[y]) * .5);
+            b.UV.Add(new double[] { (b.UV[x][0] + b.UV[y][0]) * .5, (b.UV[x][1] + b.UV[y][1]) * .5 }); double[] w = new double[BONES]; for (int i = 0; i < BONES; i++) w[i] = (b.W[x][i] + b.W[y][i]) * .5; b.W.Add(w); return v; };
+        for (int i = 0; i < b.T.Count; i += 3) { int p = b.T[i], q = b.T[i + 1], r = b.T[i + 2], pq = half(p, q), qr = half(q, r), rp = half(r, p); t.AddRange(new int[] { p, pq, rp, pq, q, qr, rp, qr, r, pq, qr, rp }); } b.T = t;
     }
 
     static void Save(string path, List<Bit> bits, Rest r, Person k) {

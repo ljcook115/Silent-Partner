@@ -43,7 +43,11 @@ func _initialize() -> void:
 	for i in who.size():
 		var f: Figure
 		if who[i].begins_with("player_"):
-			Figure.partner = who[i]
+			# player_suit#2/3 wears the third haircut in the fourth colour
+			var cut := who[i].split("#")
+			Figure.partner = cut[0]
+			if cut.size() > 1:
+				Wardrobe.picked[cut[0]] = [int(cut[1].split("/")[0]), int(cut[1].split("/")[1]) if "/" in cut[1] else 0]
 			f = Figure.new("player")
 		else:
 			var p := who[i].split(":")
@@ -64,7 +68,7 @@ func _initialize() -> void:
 
 
 func _gap() -> float:
-	return 0.52 if view == "face" else 1.05
+	return 0.52 if view == "face" else 0.42 if view.begins_with("cuts") else 1.05
 
 
 func _light(p: Vector3, k: float, c: Color) -> void:
@@ -110,6 +114,14 @@ func _process(dt: float) -> bool:
 			cam.fov = 18
 			cam.position = Vector3(1.4, 1.80, 3.0)
 			cam.look_at(Vector3(0, 1.62, 0))
+		"cuts":
+			cam.fov = 26
+			cam.position = Vector3(5.2, 1.86, 1.2)
+			cam.look_at(Vector3(0, 1.72, 0))
+		"cuts_back":
+			cam.fov = 26
+			cam.position = Vector3(-4.6, 2.3, 2.4)
+			cam.look_at(Vector3(0, 1.70, 0))
 		"back":
 			cam.fov = 30
 			cam.position = Vector3(-4.2, 2.0, -1.2)
@@ -135,6 +147,6 @@ func _process(dt: float) -> bool:
 			cam.position = Vector3(4.6, 1.6, 0.9)
 			cam.look_at(Vector3(0, 0.98, 0))
 	if t > (1.4 if view != "wind" else 2.0):
-		root.get_texture().get_image().save_png("%s/p_%s%s%s.png" % [out, view, hide, "_" + who[0] if view.begins_with("grip") else ""])
+		root.get_texture().get_image().save_png("%s/p_%s%s%s.png" % [out, view, hide, "_" + who[0].replace("#", "_").replace("/", "_") if view.begins_with("grip") or view.begins_with("cuts") else ""])
 		return true
 	return false

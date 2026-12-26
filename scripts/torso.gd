@@ -63,7 +63,7 @@ func _init(d: Dictionary) -> void:
 					continue
 				var c := int(y) * COLS + int(fposmod(atan2(p.z, p.x) / TAU, 1.0) * COLS) % COLS
 				radius[c] = maxf(radius[c], sqrt(p.x * p.x + p.z * p.z))
-			elif bone in [Figure.R_ARM, Figure.R_FORE, Figure.R_TWIST, Figure.R_HAND, Figure.R_GRIP]:
+			elif bone in [Figure.R_ARM, Figure.R_FORE, Figure.R_TWIST, Figure.R_HAND, Figure.HALF] or bone >= Figure.FING and bone < Figure.FING + 15:
 				var t := (p - sh).dot(along)
 				var off := (p - sh - along * t).length()
 				var best := 0
