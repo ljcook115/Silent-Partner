@@ -1,6 +1,6 @@
 # Silent Partner
 
-Top-down 3D stealth action in Godot 4.8. Double-click `Play.cmd` to play, or import `project.godot` in Godot to edit. It needs Godot 4.8 (`winget install GodotEngine.GodotEngine`) and Windows. The first launch of a new download takes about a minute to prepare.
+Top-down 3D stealth action in Godot 4.8. Double-click `Play.cmd` to play, or import `project.godot` in Godot to edit. It needs Godot 4.8 (`winget install GodotEngine.GodotEngine`) and Windows. The first launch of a new download takes about a minute to prepare, and the first one after an update a little longer than usual.
 
 ## Where things are
 
