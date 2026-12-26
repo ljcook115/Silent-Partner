@@ -1,13 +1,13 @@
 // Track 4, "Golden Parachute". The Salesman. G minor, 130 bpm, from the game's parachute loops.
 // Always falling: a chord that sinks for ever without getting lower, tunes that start high and drop, runs down into every hole.
 public static class GoldenParachute {
-    const int G = 31, R = Rig.R;
-    static readonly int[] Bass = { R, 0, R, 0, R, 0, 0, R, R, 0, R, 0, R, 7, 5, 3 }, BassAlt = { R, 0, R, 0, R, 3, 3, R, R, -2, R, -2, R, -4, -4, -2 };
-    static readonly int[] Arp = { 0, 7, R, R, 12, R, 10, R, R, 3, R, 7, R, R, 5, R }, Acid = { 0, 0, 7, 12, 0, 10, 0, 12, 3, 0, 15, 0, 7, 12, 0, 10 }, Stab = { 0, 4, 7, 10, 13 }, Down = { 15, 14, 10, 8, 7, 3 };
-    static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -4, 0, 3 }, new int[] { -2, 2, 5 }, new int[] { -5, 0, 3 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 8, 10, 7 }, new int[] { 2, 5, 10, 5 }, new int[] { 5, 8, 7, 2 } };
+    internal const int G = 31, R = Rig.R;
+    internal static readonly int[] Bass = { R, 0, R, 0, R, 0, 0, R, R, 0, R, 0, R, 7, 5, 3 }, BassAlt = { R, 0, R, 0, R, 3, 3, R, R, -2, R, -2, R, -4, -4, -2 };
+    internal static readonly int[] Arp = { 0, 7, R, R, 12, R, 10, R, R, 3, R, 7, R, R, 5, R }, Acid = { 0, 0, 7, 12, 0, 10, 0, 12, 3, 0, 15, 0, 7, 12, 0, 10 }, Stab = { 0, 4, 7, 10, 13 }, Down = { 15, 14, 10, 8, 7, 3 };
+    internal static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -4, 0, 3 }, new int[] { -2, 2, 5 }, new int[] { -5, 0, 3 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 8, 10, 7 }, new int[] { 2, 5, 10, 5 }, new int[] { 5, 8, 7, 2 } };
     // For eight bars the parachute opens
-    static readonly int[][] Open = { new int[] { -4, 0, 3 }, new int[] { -2, 2, 5 }, new int[] { 3, 7, 10 }, new int[] { -5, 2, 5 } }, OpenTune = { new int[] { 3, 7, 10, 8 }, new int[] { 5, 7, 10, 2 }, new int[] { 3, 7, 10, 5 }, new int[] { 10, 7, 5, 2 } };
-    static readonly int[] Roots = { 0, -4, -2, -5 };
+    internal static readonly int[][] Open = { new int[] { -4, 0, 3 }, new int[] { -2, 2, 5 }, new int[] { 3, 7, 10 }, new int[] { -5, 2, 5 } }, OpenTune = { new int[] { 3, 7, 10, 8 }, new int[] { 5, 7, 10, 2 }, new int[] { 3, 7, 10, 5 }, new int[] { 10, 7, 5, 2 } };
+    internal static readonly int[] Roots = { 0, -4, -2, -5 };
 
     public static void Render(string dir) {
         Song s = new Song(130, 109, 2.5); Rig r = new Rig(s);

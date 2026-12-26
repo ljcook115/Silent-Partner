@@ -2,12 +2,12 @@
 // The piano figure is fifteen steps long against a bar of sixteen, so the ledger slips by one every bar.
 // The adding machine keys in four figures and pulls the total: the lever lands in the tune's empty place.
 public static class Misstatement {
-    const int D = 26, R = Rig.R;
-    static readonly int[] Bass = { R, R, 0, R, R, 0, R, 0, R, R, 0, R, R, 0, R, 7 }, BassAlt = { R, R, 0, R, R, 0, R, 0, R, R, 0, 0, R, 3, R, -2 }, Arp = { 0, R, 7, R, R, 10, R, R, 3, R, R, 7, R, R, 2, R };
-    static readonly int[] At = { 0, 3, 5, 8, 10, 13 };
-    static readonly int[][] Figure = { new int[] { 0, 7, 3, 2, 7, 10 }, new int[] { -4, 3, 0, 7, 3, 8 }, new int[] { -7, 0, 3, 2, 5, 8 }, new int[] { -5, 2, -1, 5, 2, 7 } };
-    static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -4, 0, 3 }, new int[] { -7, 0, 3 }, new int[] { -5, -1, 2, 5 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 7 }, new int[] { 5, 8, 7, 11 } };
-    static readonly int[] Roots = { 0, -4, 5, 7 }, Sections = { 0, 12, 28, 44, 52, 68, 84, 100 };
+    internal const int D = 26, R = Rig.R;
+    internal static readonly int[] Bass = { R, R, 0, R, R, 0, R, 0, R, R, 0, R, R, 0, R, 7 }, BassAlt = { R, R, 0, R, R, 0, R, 0, R, R, 0, 0, R, 3, R, -2 }, Arp = { 0, R, 7, R, R, 10, R, R, 3, R, R, 7, R, R, 2, R };
+    internal static readonly int[] At = { 0, 3, 5, 8, 10, 13 };
+    internal static readonly int[][] Figure = { new int[] { 0, 7, 3, 2, 7, 10 }, new int[] { -4, 3, 0, 7, 3, 8 }, new int[] { -7, 0, 3, 2, 5, 8 }, new int[] { -5, 2, -1, 5, 2, 7 } };
+    internal static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -4, 0, 3 }, new int[] { -7, 0, 3 }, new int[] { -5, -1, 2, 5 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 7 }, new int[] { 5, 8, 7, 11 } };
+    internal static readonly int[] Roots = { 0, -4, 5, 7 }, Sections = { 0, 12, 28, 44, 52, 68, 84, 100 };
 
     public static void Render(string dir) {
         Song s = new Song(118, 106, 3); s.HallTime = 3.2; Rig r = new Rig(s);

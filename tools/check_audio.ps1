@@ -8,8 +8,8 @@ Get-ChildItem "$root\audio\fx\*.wav" | ForEach-Object { [Meter]::Describe($_.Ful
 'Music (average)'
 $stems = [string[]]('kick', 'bass', 'tops', 'clap', 'dark', 'lead')
 $text = Get-Content "$root\scripts\sound.gd" -Raw
-foreach ($t in 'closing', 'hostile', 'parachute') {
-  foreach ($m in 'menu', 'calm', 'tense', 'combat') {
+foreach ($t in 'whereas', 'hold', 'closing', 'hostile', 'parachute', 'misstatement', 'repossession', 'bell', 'fifth') {
+  foreach ($m in $(switch ($t) { 'whereas' { 'title' } 'hold' { 'call' } default { 'calm', 'tense', 'combat' } })) {
     $row = [regex]::Match($text, "`"$m`":\s*\[(.*?)\]").Groups[1].Value -split ',' | ForEach-Object { if ($_ -match 'OFF') { -60 } else { [double]$_.Trim() } }
     [Meter]::Mixdown("$root\audio", $t, $m, $stems, [double[]]$row)
   }

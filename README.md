@@ -25,7 +25,7 @@ Top-down 3D stealth action in Godot 4.8. Double-click `Play.cmd` to play, or imp
 | `scripts/look.gd`, `look_paper.gd`, `look_neon.gd`, `look_clean.gd` | How all of that is drawn. Three directions: Paper Trail, After Hours and Nothing Personal. F2 switches between them |
 | `scripts/icons.gd` | Pictures of weapons and upgrades, shared by every interface |
 | `scripts/lighting.gd`, `light_panel.gd` | Every lighting setting with its range and default, and the F1 window that adjusts them |
-| `scripts/sound.gd` | Layered music mix that follows the tension, silenced shots, positional effects |
+| `scripts/sound.gd` | Which music plays where, the layered mix that follows the tension, silenced shots, positional effects |
 
 ## Rebuilding assets
 
@@ -53,7 +53,7 @@ Top-down 3D stealth action in Godot 4.8. Double-click `Play.cmd` to play, or imp
 
 The `.blend` files are for looking at. Changes made in them are not read back into the game.
 
-`tools/make_audio.ps1` rebuilds music and effects. Edit the note patterns there, or add `-fx` for effects only. Loudness and equaliser settings are in `tools/Synth.cs`. `tools/check_audio.ps1` measures every sound and the music in each state.
+`tools/make_audio.ps1` rebuilds music and effects. Add `-fx` or `-music` for one of them, or `-only hostile` for one track. The music is the album in [album/](album/README.md): its songs are cut into the six layers the game fades by `album/Loops.cs`. Effects, and the loudness and equaliser settings of every layer, are in `tools/Synth.cs`. `tools/check_audio.ps1` measures every sound and the music in each state.
 
 `tools/make_trailer.ps1` films the gameplay trailer: the game acts out each shot in `tools/trailer.gd`, and [ffmpeg](https://ffmpeg.org/) cuts them to the music. Add `-shots guns,bat` to film only those again. The result goes in `build/`.
 
@@ -68,7 +68,7 @@ The `.blend` files are for looking at. Changes made in them are not read back in
 | `tests/moves.gd` | Film strips of every strike, finisher, choke, roll and swing |
 | `tests/arms.gd` | Arms and hands stay outside the body in every pose |
 | `tests/drops.gd` | Everyone drops their own gun when they die, and guards' guns can be picked up |
-| `tests/sound.gd` | Records the game's output and checks the balance |
+| `tests/sound.gd` | Records the game's output and checks the balance, that shots stand out over every track, and which music plays where |
 | `tests/guns.gd` | Renders each gun from four sides |
 | `tests/walls.gd` | Draws whole floors from above, and close-ups of the places where walls meet |
 | `tests/portrait.gd` | Renders characters up close in a studio |

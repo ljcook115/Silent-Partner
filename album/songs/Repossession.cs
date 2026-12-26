@@ -1,10 +1,10 @@
 // Track 6, "Repossession". The Collector. A minor, 100 bpm. He limps, he breathes through a machine, and he knocks four times.
 // Beats two and four arrive late, behind the drag of the bad leg. The bass sings the tune through its throat.
 public static class Repossession {
-    const int A = 33, R = Rig.R; const double Late = .055;
-    static readonly int[] Bass = { R, 0, 0, R, 0, R, 0, 0, R, 0, 0, R, 0, 1, R, -2 }, BassAlt = { R, 0, 0, R, 0, R, 0, 3, R, 0, 0, R, 3, 1, R, -2 }, Arp = { 0, R, R, 1, R, R, 7, R, R, 8, R, R, 3, R, R, R }, Acid = { 0, 0, 12, 0, 0, 1, 0, 12, 0, 0, 7, 0, 8, 0, 1, 0 };
-    static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -2, 3, 7 }, new int[] { 1, 5, 8 }, new int[] { -2, 1, 5 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 5 }, new int[] { 5, 8, 7, 1 } };
-    static readonly int[] Roots = { 0, -2, 1, -2 };
+    internal const int A = 33, R = Rig.R; const double Late = .055;
+    internal static readonly int[] Bass = { R, 0, 0, R, 0, R, 0, 0, R, 0, 0, R, 0, 1, R, -2 }, BassAlt = { R, 0, 0, R, 0, R, 0, 3, R, 0, 0, R, 3, 1, R, -2 }, Arp = { 0, R, R, 1, R, R, 7, R, R, 8, R, R, 3, R, R, R }, Acid = { 0, 0, 12, 0, 0, 1, 0, 12, 0, 0, 7, 0, 8, 0, 1, 0 };
+    internal static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -2, 3, 7 }, new int[] { 1, 5, 8 }, new int[] { -2, 1, 5 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 5 }, new int[] { 5, 8, 7, 1 } };
+    internal static readonly int[] Roots = { 0, -2, 1, -2 };
 
     public static void Render(string dir) {
         Song s = new Song(100, 84, .4); Rig r = new Rig(s);

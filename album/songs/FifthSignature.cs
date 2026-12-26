@@ -2,13 +2,13 @@
 // Everyone signs in turn: the Widower's piano, the lift, the Broker's organ, the Collector's bass, the Salesman's fall.
 // Then somebody dials the fifth digit, and the tune gets its last note.
 public static class FifthSignature {
-    const int F = 29, R = Rig.R;
-    static readonly int[] Bass = { R, 0, 0, 0, R, 0, 0, 3, R, 0, 0, 0, R, -2, 0, 5 }, Plain = { R, 0, 0, 0, R, 0, 0, 12, R, 0, 0, 0, R, 0, 12, 0 }, Arp = { 0, R, R, 7, R, R, 3, R, R, 10, R, R, 7, R, 12, R }, Bright = { 0, R, R, 7, R, R, 4, R, R, 9, R, R, 7, R, 12, R }, Acid = { 0, 0, 12, 0, 3, 0, 12, 10, 0, 0, 15, 0, 12, 0, 1, 3 }, Stab = { 0, 3, 6, 11 };
-    static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -2, 3, 7 }, new int[] { -4, 0, 8 }, new int[] { 1, 5, 8 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 7 }, new int[] { 5, 8, 7, 1 } };
+    internal const int F = 29, R = Rig.R;
+    internal static readonly int[] Bass = { R, 0, 0, 0, R, 0, 0, 3, R, 0, 0, 0, R, -2, 0, 5 }, Plain = { R, 0, 0, 0, R, 0, 0, 12, R, 0, 0, 0, R, 0, 12, 0 }, Arp = { 0, R, R, 7, R, R, 3, R, R, 10, R, R, 7, R, 12, R }, Bright = { 0, R, R, 7, R, R, 4, R, R, 9, R, R, 7, R, 12, R }, Acid = { 0, 0, 12, 0, 3, 0, 12, 10, 0, 0, 15, 0, 12, 0, 1, 3 }, Stab = { 0, 3, 6, 11 };
+    internal static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -2, 3, 7 }, new int[] { -4, 0, 8 }, new int[] { 1, 5, 8 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 7 }, new int[] { 5, 8, 7, 1 } };
     // Resolved: the bass walks down F E D D flat, and every phrase has five notes
-    static readonly int[][] Home = { new int[] { 0, 4, 7 }, new int[] { -1, 4, 7 }, new int[] { -3, 0, 5 }, new int[] { -4, 0, 5 } }, HomeTune = { new int[] { 4, 7, 9, 2, 0 }, new int[] { 4, 7, 11, 7, 12 }, new int[] { 4, 9, 11, 7, 12 }, new int[] { 5, 8, 7, 2, 0 } };
-    static readonly int[] Roots = { 0, -2, -4, 1 }, HomeRoots = { 0, -1, -3, -4 };
-    static void Five(Rig r, string part, int bar, int root, int phrase, double vel) { double[] at = { 0, 6, 12, 16, 24 }, len = { 5.7, 5.7, 3.8, 7.7, 7.6 }; for (int i = 0; i < 5; i++) r.Hit(part, bar * 4 + at[i] / 4, len[i] / 4, root + HomeTune[phrase][i], i >= 3 ? vel : vel * .85); }
+    internal static readonly int[][] Home = { new int[] { 0, 4, 7 }, new int[] { -1, 4, 7 }, new int[] { -3, 0, 5 }, new int[] { -4, 0, 5 } }, HomeTune = { new int[] { 4, 7, 9, 2, 0 }, new int[] { 4, 7, 11, 7, 12 }, new int[] { 4, 9, 11, 7, 12 }, new int[] { 5, 8, 7, 2, 0 } };
+    internal static readonly int[] Roots = { 0, -2, -4, 1 }, HomeRoots = { 0, -1, -3, -4 };
+    internal static void Five(Rig r, string part, int bar, int root, int phrase, double vel) { double[] at = { 0, 6, 12, 16, 24 }, len = { 5.7, 5.7, 3.8, 7.7, 7.6 }; for (int i = 0; i < 5; i++) r.Hit(part, bar * 4 + at[i] / 4, len[i] / 4, root + HomeTune[phrase][i], i >= 3 ? vel : vel * .85); }
 
     public static void Render(string dir) {
         Song s = new Song(128, 141, 1.6); Rig r = new Rig(s);

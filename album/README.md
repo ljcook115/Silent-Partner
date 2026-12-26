@@ -31,7 +31,23 @@ The sound follows Closing: cold, driving and hypnotic. Opening Bell is the one l
 | 9 | Written Off | 0:47 | 64 | F minor | Death | The floor's music is stopped by hand, the heart goes on for a little, the tune plays backwards. The number you have dialled is not in service |
 | 10 | The Fifth Signature | 4:26 | 128 | F minor, ending in F major | Credits | Everyone signs in turn: piano, lift, organ, throat, fall. At 3:14 somebody dials the fifth digit |
 
-These are masters for listening. The music in `audio/` is still the original loops: putting any of this in the game means rendering it as the six stems in `scripts/sound.gd`.
+## In the game
+
+`Loops.cs` cuts the same songs into the six layers `scripts/sound.gd` fades with the fighting, so a changed note reaches both. `tools/make_audio.ps1 -music` writes them to `audio/`.
+
+| Where | Music |
+| --- | --- |
+| Title screen | Whereas |
+| Calls in the lift | Please Hold. The tape is more worn on every floor, and the next floor gets closer while you talk |
+| Floors 1 and 8 | Closing |
+| Floors 2, 7 and 10 | The theme of whoever you are playing |
+| Floors 3 and 9 | Hostile |
+| Floors 4, 5 and 6 | The other three themes |
+| Floor 11 | The Fifth Signature, starting under the last call. The only place in the game where the tune is finished |
+| After that | The same ten again |
+| Death | The music is stopped by hand, then Written Off plays once |
+
+Sneaking brings up the dark layer, fighting the lead. The lead is sixteen bars long and the rest eight, so the tune arrives every other time round.
 
 ## Rebuilding
 
@@ -43,5 +59,6 @@ These are masters for listening. The music in `audio/` is still the original loo
 | `Rig.cs` | The tone and level each instrument starts from, and shorthand for writing parts |
 | `Voices.cs` | Every instrument |
 | `Studio.cs` | Mixer, reverbs, echo, mastering and measurements |
+| `Loops.cs` | The game's version of every track: which instruments go in which layer |
 
-It uses the filters and oscillators in `tools/Synth.cs` and the equaliser in `tools/Meter.cs`. Godot ignores this folder, so nothing here ends up in the game.
+It uses the filters and oscillators in `tools/Synth.cs` and the equaliser in `tools/Meter.cs`. Godot ignores this folder: the game only ever sees `audio/`.

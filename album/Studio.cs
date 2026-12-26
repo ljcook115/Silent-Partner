@@ -156,10 +156,24 @@ public partial class Song {
     }
 
     // ------------------------------------------------------------ mixdown and master
+    public double SkipBars;              // leave this much off the front of the finished file
     public void Render(string path, double lufs) {
         if (Solo != "") path = path.Replace(".wav", "_" + Solo.Replace(',', '_') + ".wav");
+        Mixdown(); Master(lufs); Write(path); Report(path);
+    }
+    // One layer of game music. The song is written out twice over and the second time kept, so echoes and tails wrap round.
+    // The last moment is blended into what came just before the start, which hides the seam in anything that never repeats exactly.
+    // Tone and level come from Stem in tools/Synth.cs, the same for every track.
+    public void Loop(string path, int from, int len, bool mono) {
+        quiet = true; Mixdown(); int k = (int)(.03 * SR);
+        foreach (double[] x in new double[][] { mix.L, mix.R }) for (int i = 0; i < k; i++) { double t = (i + 1.0) / k; x[from + len - k + i] = x[from + len - k + i] * (1 - t) + x[from - k + i] * t; }
+        if (mono) for (int i = 0; i < N; i++) mix.L[i] = (mix.L[i] + mix.R[i]) * .5;
+        Synth.Stem(path, mix.L, mono ? null : mix.R, from, len);
+    }
+    bool quiet;
+    void Mixdown() {
         Parallel.ForEach(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, delegate (Action a) { a(); });
-        log.Sort(); foreach (string s in log) Console.WriteLine(s);
+        log.Sort(); foreach (string s in log) if (!quiet || s.EndsWith("silent")) Console.WriteLine(s);
         Buf e = PingPong(echo, EchoBeats, EchoBack); for (int i = 0; i < N; i++) { hall.L[i] += e.L[i] * .3; hall.R[i] += e.R[i] * .3; }
         Buf h = null, ph = null, rm = null;
         Parallel.Invoke(delegate { h = Reverb(hall.L, hall.R, HallTime, HallDamp, 1.35, .024); }, delegate { ph = Reverb(postHall.L, postHall.R, HallTime * 1.3, HallDamp, 1.35, .024); }, delegate { rm = Reverb(room.L, room.R, .75, .3, .55, .006); });
@@ -174,7 +188,6 @@ public partial class Song {
         if (StopBar >= 0) TapeStop();
         for (int i = 0; i < N; i++) { mix.L[i] += post.L[i] + ph.L[i]; mix.R[i] += post.R[i] + ph.R[i]; }
         string eq = "H 27 0 0.7" + (MasterEq == "" ? "" : "; " + MasterEq); Meter.Eq(mix.L, eq); Meter.Eq(mix.R, eq);
-        Master(lufs); Write(path); Report(path);
     }
     // The whole mix slows to a halt like a tape being stopped by hand.
     void TapeStop() {
@@ -214,9 +227,9 @@ public partial class Song {
     void Write(string path) {
         Directory.CreateDirectory(Path.GetDirectoryName(path)); Random d = new Random(5);
         using (BinaryWriter w = new BinaryWriter(new BufferedStream(File.Create(path), 1 << 20))) {
-            int bytes = N * 4; w.Write(new char[] { 'R', 'I', 'F', 'F' }); w.Write(36 + bytes); w.Write(new char[] { 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ' });
+            int skip = At(SkipBars * Per), bytes = (N - skip) * 4; w.Write(new char[] { 'R', 'I', 'F', 'F' }); w.Write(36 + bytes); w.Write(new char[] { 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ' });
             w.Write(16); w.Write((short)1); w.Write((short)2); w.Write(SR); w.Write(SR * 4); w.Write((short)4); w.Write((short)16); w.Write(new char[] { 'd', 'a', 't', 'a' }); w.Write(bytes);
-            for (int i = 0; i < N; i++) foreach (double v in new double[] { mix.L[i], mix.R[i] }) w.Write((short)Math.Max(-32767, Math.Min(32767, Math.Round(v * 32767 + d.NextDouble() - d.NextDouble()))));
+            for (int i = skip; i < N; i++) foreach (double v in new double[] { mix.L[i], mix.R[i] }) w.Write((short)Math.Max(-32767, Math.Min(32767, Math.Round(v * 32767 + d.NextDouble() - d.NextDouble()))));
         }
     }
 

@@ -4,12 +4,12 @@ using System;
 using System.Collections.Generic;
 
 public static class Closing {
-    const int F = 29, R = -99;           // F1; a rest
-    static readonly int[] Bass = { R, 0, 0, 0, R, 0, 0, 3, R, 0, 0, 0, R, -2, 0, 5 }, BassAlt = { R, 0, 0, 0, R, 0, 3, 3, R, 5, 5, 3, R, -2, -2, 1 };
-    static readonly int[] Arp = { 0, R, R, 7, R, R, 3, R, R, 10, R, R, 7, R, 12, R }, Acid = { 0, 0, 12, 0, 3, 0, 12, 10, 0, 0, 15, 0, 12, 0, 1, 3 }, Stab = { 0, 3, 6, 11 };
-    static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -2, 3, 7 }, new int[] { -4, 0, 8 }, new int[] { 1, 5, 8 } }; // two bars each
-    static readonly int[][] Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 7 }, new int[] { 5, 8, 7, 1 } };
-    static readonly double[] TuneAt = { 0, 6, 12, 16 }, TuneLen = { 5.7, 5.7, 3.8, 10 }; // sixteenths
+    internal const int F = 29, R = -99;           // F1; a rest
+    internal static readonly int[] Bass = { R, 0, 0, 0, R, 0, 0, 3, R, 0, 0, 0, R, -2, 0, 5 }, BassAlt = { R, 0, 0, 0, R, 0, 3, 3, R, 5, 5, 3, R, -2, -2, 1 };
+    internal static readonly int[] Arp = { 0, R, R, 7, R, R, 3, R, R, 10, R, R, 7, R, 12, R }, Acid = { 0, 0, 12, 0, 3, 0, 12, 10, 0, 0, 15, 0, 12, 0, 1, 3 }, Stab = { 0, 3, 6, 11 };
+    internal static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -2, 3, 7 }, new int[] { -4, 0, 8 }, new int[] { 1, 5, 8 } }; // two bars each
+    internal static readonly int[][] Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 7 }, new int[] { 5, 8, 7, 1 } };
+    internal static readonly double[] TuneAt = { 0, 6, 12, 16 }, TuneLen = { 5.7, 5.7, 3.8, 10 }; // sixteenths
 
     // When the bass follows the chords: where its root, 3, 5, -2 and 1 go over each chord.
     static int Follow(int chord, int n) {

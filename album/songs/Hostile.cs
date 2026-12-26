@@ -1,10 +1,10 @@
 // Track 8, "Hostile". Combat. E flat minor, 134 bpm, from the game's hostile loops.
 // For the first three minutes the tune is only a rhythm, four blows and a gap, used as a weapon. The notes arrive in the last.
 public static class Hostile {
-    const int E = 27, R = Rig.R;
-    static readonly int[] Bass = { R, 0, 12, 0, R, 0, 0, 12, R, 0, 12, 0, R, 0, 3, 1 }, BassAlt = { R, 0, 12, 0, R, 0, 0, 12, R, 3, 3, 6, R, 5, 3, 1 }, Arp = { 0, R, 1, R, R, 7, R, R, 0, R, R, 8, R, 7, R, 3 }, Acid = { 0, 12, 0, 0, 1, 0, 13, 0, 0, 12, 0, 6, 0, 3, 15, 1 }, Stab = { 2, 5, 8, 14 }, Blows = { 0, 6, 12, 16 };
-    static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { 1, 5, 8 }, new int[] { 0, 3, 7 }, new int[] { -2, 1, 6 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 5, 8, 7, 1 }, new int[] { 3, 7, 10, 7 }, new int[] { 6, 10, 8, 1 } };
-    static readonly int[] Roots = { 0, 1, 0, -2 };
+    internal const int E = 27, R = Rig.R;
+    internal static readonly int[] Bass = { R, 0, 12, 0, R, 0, 0, 12, R, 0, 12, 0, R, 0, 3, 1 }, BassAlt = { R, 0, 12, 0, R, 0, 0, 12, R, 3, 3, 6, R, 5, 3, 1 }, Arp = { 0, R, 1, R, R, 7, R, R, 0, R, R, 8, R, 7, R, 3 }, Acid = { 0, 12, 0, 0, 1, 0, 13, 0, 0, 12, 0, 6, 0, 3, 15, 1 }, Stab = { 2, 5, 8, 14 }, Blows = { 0, 6, 12, 16 };
+    internal static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { 1, 5, 8 }, new int[] { 0, 3, 7 }, new int[] { -2, 1, 6 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 5, 8, 7, 1 }, new int[] { 3, 7, 10, 7 }, new int[] { 6, 10, 8, 1 } };
+    internal static readonly int[] Roots = { 0, 1, 0, -2 };
 
     public static void Render(string dir) {
         Song s = new Song(134, 117, 2); Rig r = new Rig(s);

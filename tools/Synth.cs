@@ -1,15 +1,9 @@
-// Offline synthesiser for the whole soundtrack and every sound effect.
-// Run through tools/make_audio.ps1. Music is rendered as six loopable stems per track,
-// all the same length, so the game can fade layers in and out in perfect sync.
+// Offline synthesiser for every sound effect, and the filters, oscillators and level settings the music shares.
+// Run through tools/make_audio.ps1. The music is written in album/ and cut into six loopable stems per track by album/Loops.cs.
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
-
-public class Track {
-    public string Name; public double Bpm; public int Root;      // Root = MIDI note of the bass
-    public int[] Bass, BassAlt, Arp, Acid; public int[][] Chords; public int[] Stab;
-}
 
 public class Filt { // state-variable filter
     double a, b;
@@ -37,8 +31,6 @@ public class Saw {
 
 public static class Synth {
     public const int SR = 44100;
-    const int STEPS = 128; // 8 bars of 16ths
-    static double Hz(double midi) { return 440 * Math.Pow(2, (midi - 69) / 12); }
 
     // ------------------------------------------------------------ helpers
     static double[] Reverb(double[] x, double size, double damp, int seed) {
@@ -75,7 +67,7 @@ public static class Synth {
         }
         Write(path, l, r, 0, len, Meter.Peak(ch));
     }
-    static void Stem(string path, double[] l, double[] r, int from, int len) {
+    internal static void Stem(string path, double[] l, double[] r, int from, int len) {
         string s = path.Substring(path.LastIndexOf('_') + 1).Replace(".wav", "");
         switch (s) {
             // The kick owns 50 Hz and the bass 80-150, so they stop fighting. Everything else stays out of the low end
@@ -100,153 +92,6 @@ public static class Synth {
             w.Write(new char[] { 'd', 'a', 't', 'a' }); w.Write(bytes);
             for (int i = from; i < from + len; i++) { w.Write((short)(l[i] * g * 32767)); if (r != null) w.Write((short)(r[i] * g * 32767)); }
         }
-    }
-
-    // ------------------------------------------------------------- music
-    // Everything is rendered twice through and the second pass kept, so tails wrap seamlessly.
-    public static void Music(string dir, Track t) {
-        double step = SR * 60.0 / t.Bpm / 4;
-        int N = (int)Math.Round(step * STEPS), M = N * 2;
-        Func<int, int> at = delegate (int s) { return (int)Math.Round(s * step); };
-        double[] pump = new double[M];
-        double beat = step * 4;
-        for (int i = 0; i < M; i++) { double x = (i % beat) / beat; pump[i] = Math.Pow(Math.Min(1, x * 1.75), 1.6); }
-        Directory.CreateDirectory(dir);
-        string pre = Path.Combine(dir, t.Name + "_");
-        Parallel.Invoke(
-            delegate { // ---- kick + rumble
-                double[] k = new double[M]; Random rnd = new Random(1);
-                for (int s = 0; s < STEPS * 2; s++) {
-                    int q = s % STEPS; bool hit = q % 4 == 0;
-                    if (q == 124) hit = false; if (q == 122 || q == 126) hit = true;
-                    if (!hit) continue;
-                    double ph = 0; int o = at(s);
-                    for (int i = 0; i < SR * 0.36 && o + i < M; i++) {
-                        double tt = i / (double)SR;
-                        ph += (47 + 170 * Math.Exp(-tt * 34) + 1100 * Math.Exp(-tt * 260)) / SR;
-                        double amp = Math.Exp(-tt * 5.2) * Math.Min(1, (0.36 - tt) * 22);
-                        k[o + i] += Math.Tanh(Math.Sin(ph * 2 * Math.PI) * 3.1 * amp) + (rnd.NextDouble() * 2 - 1) * 0.35 * Math.Exp(-tt * 420);
-                    }
-                }
-                double[] send = new double[M]; for (int i = 0; i < M; i++) send[i] = k[i] * 0.5;
-                double[] rv = Reverb(send, 0.86, 0.5, 1); Filt lp = new Filt(), hp = new Filt();
-                double[] y = new double[M];
-                for (int i = 0; i < M; i++) {
-                    lp.Run(rv[i], 125, 0.9); hp.Run(lp.Lp, 34, 0.7);
-                    y[i] = Math.Tanh(k[i] * 1.15 + Math.Tanh(hp.Hp * 3.2) * 0.42 * pump[i]);
-                }
-                Stem(pre + "kick.wav", y, null, N, N);
-            },
-            delegate { // ---- rolling bass
-                double[] y = new double[M]; Saw a = new Saw(0), b = new Saw(.37), c = new Saw(.71); Filt f = new Filt(), hp = new Filt();
-                double ph = 0, fr = Hz(t.Root); double env = 0, cut = 0, gate = 0;
-                for (int s = 0; s < STEPS * 2; s++) {
-                    int bar = (s / 16) % 8; int[] pat = bar % 4 == 3 ? t.BassAlt : t.Bass; int note = pat[s % 16];
-                    int o = at(s), e = Math.Min(M, at(s + 1));
-                    if (note > -90) { env = 1; cut = (s % 4 == 2 ? 1.0 : 0.62) * (0.75 + 0.25 * Math.Sin(s * Math.PI * 2 / 64)); }
-                    double target = note > -90 ? Hz(t.Root + note) : fr;
-                    for (int i = o; i < e; i++) {
-                        double tt = (i - o) / (double)SR;
-                        fr += (target - fr) * 0.006;
-                        double want = note > -90 && tt < step / SR * 0.8 ? 1 : 0; gate += (want - gate) * 0.006;
-                        env *= 0.99972;
-                        ph += fr / SR;
-                        double x = a.Next(fr) * 0.5 + b.Next(fr * 1.007) * 0.4 + c.Next(fr * 2 * 0.996) * 0.28;
-                        f.Run(Math.Tanh(x * 1.6), 95 + 1500 * cut * env * env, 1.7);
-                        double v = Math.Tanh((f.Lp * 1.5 + Math.Sin(ph * 2 * Math.PI) * 0.75) * 1.7) * gate;
-                        hp.Run(v, 32, 0.7);
-                        y[i] = hp.Hp * pump[i];
-                    }
-                }
-                Stem(pre + "bass.wav", y, null, N, N);
-            },
-            delegate { // ---- hats + ride
-                double[] l = new double[M], r = new double[M]; Random rnd = new Random(3);
-                for (int s = 0; s < STEPS * 2; s++) {
-                    int q = s % 16; bool open = q % 4 == 2;
-                    double vol = open ? 0.9 : (q % 4 == 0 ? 0.2 : 0.34 + 0.14 * Math.Sin(s * 1.7)), dec = open ? 26 : 95;
-                    Filt h = new Filt(), h2 = new Filt(); double pan = open ? 0 : ((s % 3) - 1) * 0.35; int o = at(s) + (q % 2 == 1 ? (int)(step * 0.05) : 0);
-                    double[] ph = new double[4], fq = { 5231, 6873, 8017, 9431 };
-                    for (int i = 0; i < SR * 0.2 && o + i < M; i++) {
-                        double tt = i / (double)SR, met = 0;
-                        for (int j = 0; j < 4; j++) { ph[j] += fq[j] / SR; met += (ph[j] % 1) < 0.5 ? 0.25 : -0.25; }
-                        h.Run((rnd.NextDouble() * 2 - 1) * 0.75 + met * 0.6, 7600, 0.8); h2.Run(h.Hp, 6000, 0.7);
-                        double v = h2.Hp * vol * Math.Exp(-tt * dec) * Math.Min(1, i / 20.0);
-                        l[o + i] += v * (1 - pan); r[o + i] += v * (1 + pan);
-                    }
-                }
-                Stem(pre + "tops.wav", l, r, N, N);
-            },
-            delegate { // ---- clap, tom, end-of-phrase snare roll
-                double[] d = new double[M]; Random rnd = new Random(4);
-                for (int s = 0; s < STEPS * 2; s++) {
-                    int q = s % STEPS; double vol = q % 8 == 4 ? 1 : 0;
-                    if (q >= 116) vol = Math.Max(vol, 0.18 + (q - 116) / 12.0 * 0.6);
-                    if (vol > 0) {
-                        Filt bp = new Filt(); int o = at(s);
-                        for (int i = 0; i < SR * 0.22 && o + i < M; i++) {
-                            double tt = i / (double)SR, e = 0;
-                            for (int j = 0; j < 4; j++) { double u = tt - j * 0.011; if (u >= 0) e = Math.Max(e, Math.Exp(-u * (j == 3 ? 24 : 160))); }
-                            bp.Run(rnd.NextDouble() * 2 - 1, 1500, 0.9); d[o + i] += Math.Tanh((bp.Bp * 1.6 + bp.Hp * 0.3) * 1.7) * e * vol;
-                        }
-                    }
-                    if (q % 16 == 7 || q % 16 == 14 || q % 32 == 27) { // rubbery tom
-                        double ph = 0; int o = at(s);
-                        for (int i = 0; i < SR * 0.18 && o + i < M; i++) { double tt = i / (double)SR; ph += (110 + 90 * Math.Exp(-tt * 40) + (q % 16 == 14 ? 40 : 0)) / SR; d[o + i] += Math.Sin(ph * 2 * Math.PI) * Math.Exp(-tt * 22) * 0.5; }
-                    }
-                }
-                double[] a = Reverb(d, 0.78, 0.35, 0), b = Reverb(d, 0.78, 0.35, 2); double[] l = new double[M], r = new double[M];
-                for (int i = 0; i < M; i++) { l[i] = d[i] + a[i] * 0.5; r[i] = d[i] + b[i] * 0.5; }
-                Stem(pre + "clap.wav", l, r, N, N);
-            },
-            delegate { // ---- stealth layer: dark plucks + drone
-                double[] d = new double[M], pad = new double[M]; Filt f = new Filt(); Saw a = new Saw(0), b = new Saw(.5);
-                double env = 0, fr = 200;
-                for (int s = 0; s < STEPS * 2; s++) {
-                    int n = t.Arp[s % t.Arp.Length]; int o = at(s), e = Math.Min(M, at(s + 1));
-                    if (n > -90) { env = 1; fr = Hz(t.Root + 24 + n); }
-                    double sweep = 380 + 520 * (0.5 - 0.5 * Math.Cos(s * Math.PI * 2 / STEPS));
-                    for (int i = o; i < e; i++) { env *= 0.99968; f.Run((a.Next(fr) + b.Next(fr * 1.004)) * 0.4, 160 + sweep * 2.4 * env, 2.6); d[i] = f.Lp * env; }
-                }
-                Saw[] v = new Saw[6]; for (int j = 0; j < 6; j++) v[j] = new Saw(j * 0.17); int[] iv = { 12, 12, 19, 19, 24, 27 }; Filt pf = new Filt();
-                for (int i = 0; i < M; i++) {
-                    double x = 0; for (int j = 0; j < 6; j++) x += v[j].Next(Hz(t.Root + iv[j]) * (1 + (j % 2 == 0 ? 0.003 : -0.003)));
-                    pf.Run(x / 6, 330 + 210 * Math.Sin(2 * Math.PI * 2 * i / N), 1.1); pad[i] = pf.Lp * 0.75 * (0.35 + 0.65 * pump[i]);
-                }
-                int dl = (int)(step * 3); double[] l = new double[M], r = new double[M], tapL = new double[M], tapR = new double[M];
-                for (int i = 0; i < M; i++) { tapL[i] = d[i] + (i >= dl ? tapR[i - dl] * 0.52 : 0); tapR[i] = i >= dl ? tapL[i - dl] * 0.52 : 0; }
-                double[] ra = Reverb(d, 0.88, 0.4, 0), rb = Reverb(d, 0.88, 0.4, 2);
-                for (int i = 0; i < M; i++) { l[i] = tapL[i] + ra[i] * 0.45 + pad[i]; r[i] = tapR[i] + d[i] * 0.4 + rb[i] * 0.45 + pad[i]; }
-                Stem(pre + "dark.wav", l, r, N, N);
-            },
-            delegate { // ---- combat layer: acid line + distorted chord stabs
-                double[] ac = new double[M], st = new double[M]; Saw a = new Saw(0); Filt f = new Filt(), f2 = new Filt();
-                double fr = 100, env = 0, gate = 0;
-                for (int s = 0; s < STEPS * 2; s++) {
-                    int n = t.Acid[s % t.Acid.Length]; int o = at(s), e = Math.Min(M, at(s + 1)); bool acc = s % 16 == 3 || s % 16 == 6 || s % 16 == 11 || s % 16 == 14;
-                    if (n > -90) env = acc ? 1.35 : 0.8;
-                    double tgt = n > -90 ? Hz(t.Root + 12 + n) : fr, open = 0.35 + 0.65 * (0.5 - 0.5 * Math.Cos((s % STEPS) * Math.PI * 2 / STEPS));
-                    for (int i = o; i < e; i++) {
-                        fr += (tgt - fr) * (acc ? 0.0009 : 0.01); env *= 0.99976; gate += ((n > -90 ? 1 : 0) - gate) * 0.004;
-                        double x = a.Next(fr); double fc = 180 + 3400 * open * env * env;
-                        f.Run(x, fc, 7.5); f2.Run(Math.Tanh(f.Lp * 1.3), fc * 1.5, 1.2);
-                        ac[i] = Math.Tanh(f2.Lp * 3.4) * gate * (0.45 + 0.55 * pump[i]);
-                    }
-                }
-                for (int s = 0; s < STEPS * 2; s++) {
-                    if (Array.IndexOf(t.Stab, s % 16) < 0) continue;
-                    int[] ch = t.Chords[(s / 32) % t.Chords.Length]; Saw[] v = new Saw[ch.Length * 3]; for (int j = 0; j < v.Length; j++) v[j] = new Saw((j * 0.377) % 1);
-                    Filt g = new Filt(); int o = at(s);
-                    for (int i = 0; i < SR * 0.26 && o + i < M; i++) {
-                        double tt = i / (double)SR, x = 0; for (int j = 0; j < v.Length; j++) x += v[j].Next(Hz(t.Root + 24 + ch[j / 3]) * (1 + ((j % 3) - 1) * 0.008));
-                        g.Run(Math.Tanh(x * 0.5), 500 + 5200 * Math.Exp(-tt * 13), 1.5); st[o + i] += Math.Tanh(g.Lp * 2.0) * Math.Exp(-tt * 8) * Math.Min(1, i / 60.0) * Math.Min(1, (0.26 - tt) * 40);
-                    }
-                }
-                double[] mix = new double[M]; for (int i = 0; i < M; i++) mix[i] = st[i] + ac[i] * 0.15;
-                double[] ra = Reverb(mix, 0.82, 0.3, 0), rb = Reverb(mix, 0.82, 0.3, 2), l = new double[M], r = new double[M]; int hs = (int)(SR * 0.011);
-                for (int i = 0; i < M; i++) { l[i] = ac[i] * 0.62 + st[i] * 0.7 + ra[i] * 0.4; r[i] = ac[i] * 0.62 + (i >= hs ? st[i - hs] : 0) * 0.7 + rb[i] * 0.4; }
-                Stem(pre + "lead.wav", l, r, N, N);
-            });
     }
 
     // ----------------------------------------------------- sound effects

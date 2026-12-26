@@ -198,8 +198,7 @@ func _title() -> void:
 	hud.show_title(best, partner)
 	sound.dying = false
 	sound.muffled = false
-	sound.mode = "menu"
-	sound.start_track(0)
+	sound.title()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -264,9 +263,8 @@ func _start_floor() -> void:
 			figures[g.id].visible = false
 		vision.cover.visible = false
 		sound.dying = false
-		sound.mode = "menu"
 		sound.muffled = false
-		sound.start_track(floor_no - 1)
+		sound.lift(floor_no)
 		sound.ui("ring", -4.0)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		hud.show_call(Story.call_for(floor_no, Wardrobe.PARTNERS[partner].model), Wardrobe.PARTNERS[partner].name)
@@ -292,8 +290,7 @@ func _open_doors() -> void:
 	hud.play_ui.visible = true
 	sound.dying = false
 	sound.muffled = false
-	sound.mode = "calm"
-	sound.start_track(floor_no - 1)
+	sound.floor_music(floor_no, partner)
 	sound.ui("lift", -6.0)
 	slow_t = 0.0
 	reflex = 0.0

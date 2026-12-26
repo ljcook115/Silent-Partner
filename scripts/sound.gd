@@ -1,16 +1,27 @@
 class_name Sound
 extends Node
 ## Layered club soundtrack plus positional effects. Six synced stems per track fade with tension.
+## The tracks are the album in album/, cut into loops by album/Loops.cs. main.gd only says where the player is
+## (title, lift, floor_music, dying) and the choice of music is made here.
 ## Loudness and tone are baked into each file by tools/Synth.cs; volumes here are only small offsets.
 ## Buses: Music and Fx go to the master. Weapon goes through Fx, and each of the player's shots briefly
 ## pushes the music down so it lands hard without being loud.
 
-const TRACKS := [["closing", 128.0], ["hostile", 134.0], ["parachute", 130.0]]
+## Beats per minute of each track.
+const TRACKS := {"whereas": 92.0, "hold": 80.0, "closing": 128.0, "hostile": 134.0, "parachute": 130.0,
+	"misstatement": 118.0, "repossession": 100.0, "bell": 124.0, "fifth": 128.0}
+## Whose music is whose, in the order of Wardrobe.PARTNERS.
+const THEMES := ["misstatement", "parachute", "repossession", "bell"]
+## The music of each story floor. "own" is the theme of whoever you are playing, a number is one of the other three.
+## Floor 11, where the last tape plays, is the only place the tune is finished. Then it goes round again without it.
+const FLOORS := ["closing", "own", "hostile", 0, 1, 2, "own", "closing", "hostile", "own", "fifth"]
 const STEMS := ["kick", "bass", "tops", "clap", "dark", "lead"]
 const OFF := -60.0
 #                 kick  bass  tops  clap  dark  lead
 const MIX := {
-	"menu":   [-2.0, -3.0, OFF, OFF, 0.0, OFF],
+	"title":  [-7.0, -10.0, -15.0, OFF, -1.0, -1.0],
+	"call":   [-9.0, -14.0, OFF, OFF, -6.0, -3.5],     # hold music, and the next floor getting closer
+	"last":   [OFF, OFF, OFF, OFF, -1.0, OFF],         # under the final tape
 	"calm":   [-7.0, -7.5, -11.0, OFF, -3.0, OFF],
 	"tense":  [-3.0, -3.5, -2.5, -4.5, -5.0, OFF],
 	"combat": [-1.0, -1.0, 1.0, 0.5, -16.0, -0.5],
@@ -19,12 +30,23 @@ const MIX := {
 var player := AudioStreamPlayer.new()
 var sync_stream: AudioStreamSynchronized
 var levels := [OFF, OFF, OFF, OFF, OFF, OFF]
-var mode := "menu"
+var mode := "title"
 var muffled := false
-var dying := false
+## The music is stopped by hand like a tape, then the epilogue plays once.
+var dying := false:
+	set(on):
+		if on and not dying:
+			mourned = false
+		dying = on
+		if not on and epilogue.playing:
+			create_tween().tween_property(epilogue, "volume_db", OFF, 0.25).finished.connect(epilogue.stop)
+var mourned := false
+var epilogue := AudioStreamPlayer.new()
+var wear := 0.0                  # how worn the hold music's tape is, 0 on the first floor to 1 at the top
+var since := 0.0                 # seconds since the track started
 var hush := false                # reflex slow motion
 var bpm := 128.0
-var current := -1
+var current := ""
 var filter := AudioEffectLowPassFilter.new()
 var fx := {}
 var ears := AudioListener3D.new()
@@ -56,6 +78,9 @@ func _ready() -> void:
 	AudioServer.add_bus_effect(0, lim)
 	player.bus = "Music"
 	add_child(player)
+	epilogue.bus = "Music"
+	epilogue.stream = load("res://audio/written_off.wav")
+	add_child(epilogue)
 	for g in ["beretta", "1911", "tec9"]:
 		for i in 3:
 			var f := "shot_%s_%d" % [g, i + 1]
@@ -92,22 +117,52 @@ func _ready() -> void:
 		barrel.append(p)
 
 
-func start_track(i: int) -> void:
-	i = i % TRACKS.size()
-	if i == current and player.playing:
+func title() -> void:
+	mode = "title"
+	start_track("whereas")
+
+
+## Between floors, on the phone. The tape is older every time, and past the story the voice has nothing left to say.
+func lift(floor_no: int) -> void:
+	var last := floor_no == FLOORS.size()
+	mode = "last" if last else "call"
+	wear = clampf((floor_no - 1) / 9.0, 0.0, 1.0)
+	start_track("fifth" if last else "hold")
+
+
+func floor_music(floor_no: int, partner: int) -> void:
+	mode = "calm"
+	start_track(track_for(floor_no, partner))
+
+
+static func track_for(floor_no: int, partner: int) -> String:
+	var pick: Variant = FLOORS[floor_no - 1] if floor_no <= FLOORS.size() else FLOORS[(floor_no - FLOORS.size() - 1) % (FLOORS.size() - 1)]
+	if pick is int:
+		return THEMES[(partner + 1 + pick) % THEMES.size()]
+	return THEMES[partner] if pick == "own" else pick
+
+
+func start_track(name_: String) -> void:
+	if name_ == current and player.playing:
 		return
-	current = i
-	bpm = TRACKS[i][1]
+	current = name_
+	bpm = TRACKS[name_]
+	since = 0.0
 	sync_stream = AudioStreamSynchronized.new()
 	sync_stream.stream_count = STEMS.size()
 	for s in STEMS.size():
-		var w: AudioStreamWAV = load("res://audio/%s_%s.wav" % [TRACKS[i][0], STEMS[s]])
+		levels[s] = minf(levels[s], MIX[mode][s])     # a layer nobody asked for never leaks in from the last track
+		var path := "res://audio/%s_%s.wav" % [name_, STEMS[s]]
+		if not ResourceLoader.exists(path):
+			continue                                    # the title and the hold music have no drums to speak of
+		var w: AudioStreamWAV = load(path)
 		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		w.loop_begin = 0
-		w.loop_end = roundi(w.mix_rate * 60.0 / bpm / 4.0 * 128.0)
+		w.loop_end = roundi(w.get_length() * w.mix_rate)
 		sync_stream.set_sync_stream(s, w)
 		sync_stream.set_sync_stream_volume(s, levels[s])
 	player.stream = sync_stream
+	player.pitch_scale = 1.0
 	player.play()
 
 
@@ -128,24 +183,33 @@ func set_volume(bus: String, v: float) -> void:
 func _process(dt: float) -> void:
 	if not sync_stream:
 		return
+	since += dt
 	for s in STEMS.size():
 		var want: float = MIX[mode][s]
+		if mode == "call" and s < 2:
+			want -= 16.0 * (1.0 - smoothstep(0.0, 24.0, since))
 		# Layers slam in quickly and leave slowly.
 		levels[s] = lerpf(levels[s], want, 1.0 - exp(-(7.0 if want > levels[s] else 1.1) * dt))
 		sync_stream.set_sync_stream_volume(s, levels[s])
 	var cut := 20000.0
 	if mode == "calm":
 		cut = 5200.0
-	if mode == "menu":
-		cut = 700.0
 	if hush:
 		cut = 700.0
 	if muffled:
 		cut = 420.0
-	if dying:
-		cut = 260.0
+	if dying and not mourned:
+		cut = 700.0
 	filter.cutoff_hz = exp(lerpf(log(filter.cutoff_hz), log(cut), 1.0 - exp(-5.0 * dt)))
-	player.pitch_scale = lerpf(player.pitch_scale, 0.62 if dying else 1.0, 1.0 - exp(-(2.0 if dying else 9.0) * dt))
+	var speed := 1.0
+	if mode == "call":
+		speed = 1.0 - 0.045 * wear + 0.017 * wear * sin(since * 2.6) + 0.004 * wear * sin(since * 39.0)
+	player.pitch_scale = lerpf(player.pitch_scale, 0.02 if dying else speed, 1.0 - exp(-(1.7 if dying else 9.0) * dt))
+	if dying and not mourned and player.pitch_scale < 0.12:
+		mourned = true
+		player.stop()
+		epilogue.volume_db = 0.0
+		epilogue.play()
 
 
 ## Where the player is standing. The screen's right is the listener's right.

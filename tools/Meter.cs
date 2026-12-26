@@ -59,12 +59,13 @@ public static class Meter {
         return string.Format("{0,-20} {1,6:0.0} LUFS  peak {2,5:0.0} dB  | {3,4:0} {4,4:0} {5,4:0} {6,4:0} {7,4:0} {8,4:0}", name, Lufs(avg, x.Length == 1 ? new double[][] { x[0], x[0] } : x), 20 * Math.Log10(Peak(x) + 1e-9), b[0], b[1], b[2], b[3], b[4], b[5]);
     }
     public static string Describe(string path, bool music) { return Row(Path.GetFileNameWithoutExtension(path), music, Load(path)); }
-    // One line for a whole music state: stems summed at the given levels.
+    // One line for a whole music state: stems summed at the given levels, shorter ones going round again. Missing stems are skipped.
     public static string Mixdown(string dir, string track, string label, string[] stems, double[] db) {
         double[][] sum = null;
+        int most = 0; for (int s = 0; s < stems.Length; s++) if (db[s] >= -50 && File.Exists(Path.Combine(dir, track + "_" + stems[s] + ".wav"))) most = Math.Max(most, Load(Path.Combine(dir, track + "_" + stems[s] + ".wav"))[0].Length);
         for (int s = 0; s < stems.Length; s++) {
-            if (db[s] < -50) continue; double[][] x = Load(Path.Combine(dir, track + "_" + stems[s] + ".wav")); double g = Math.Pow(10, db[s] / 20);
-            if (sum == null) sum = new double[][] { new double[x[0].Length], new double[x[0].Length] }; for (int c = 0; c < 2; c++) for (int i = 0; i < sum[c].Length; i++) sum[c][i] += x[c % x.Length][Math.Min(i, x[0].Length - 1)] * g;
+            string file = Path.Combine(dir, track + "_" + stems[s] + ".wav"); if (db[s] < -50 || !File.Exists(file)) continue; double[][] x = Load(file); double g = Math.Pow(10, db[s] / 20);
+            if (sum == null) sum = new double[][] { new double[most], new double[most] }; for (int c = 0; c < 2; c++) for (int i = 0; i < sum[c].Length; i++) sum[c][i] += x[c % x.Length][i % x[0].Length] * g;
         }
         return Row(track + " " + label, true, sum);
     }

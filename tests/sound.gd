@@ -32,12 +32,16 @@ func _setup() -> void:
 	AudioServer.add_bus_effect(AudioServer.get_bus_index("Music"), music_tap)
 	sound.set_volume("Music", 0.8)
 	sound.set_volume("Fx", 0.9)
-	sound.start_track(0)
+	sound.floor_music(1, 0)
 	sound.hear(Vector2(30, 20))
 	# name, seconds to settle, seconds to record, what to do when recording starts
 	plan = [["calm", 3.0, 1.9, func() -> void: pass], ["tense", 2.5, 1.9, func() -> void: pass], ["combat", 2.5, 1.9, func() -> void: pass],
 		["combat+shot", 0.3, 0.25, func() -> void: sound.shot("beretta")], ["combat+foe", 1.2, 0.3, func() -> void: sound.at("gun", Vector2(35, 20), 4.0)],
 		["combat after", 0.6, 0.4, func() -> void: pass]]
+	# Every floor track in a fight, then with a shot over it.
+	for n: String in FIGHTS:
+		plan.append(["fight " + n, 1.6, 1.2, func() -> void: pass])
+		plan.append(["over " + n, 0.3, 0.25, func() -> void: sound.shot("beretta")])
 	for g: String in ["beretta", "1911", "tec9"]:
 		plan.append(["solo " + g, 1.0, 0.25, sound.shot.bind(g)])
 	for d: float in [2.0, 7.0, 14.0, 28.0]:
@@ -60,6 +64,7 @@ static func peak(a: PackedVector2Array) -> float:
 	return 20.0 * log(m + 1e-9) / log(10.0)
 
 
+const FIGHTS := ["hostile", "parachute", "misstatement", "repossession", "bell", "fifth"]
 var recording := false
 
 
@@ -92,9 +97,55 @@ func _process(dt: float) -> bool:
 	var name_: String = plan[step][0]
 	if name_ in ["calm", "tense", "combat"]:
 		sound.mode = name_
+	if name_.begins_with("fight"):
+		sound.start_track(name_.trim_prefix("fight "))
 	if name_.begins_with("solo"):
 		sound.player.stop()
 	return false
+
+
+## The right music in the right place, and layers that line up.
+func _music() -> void:
+	var own := 0
+	var heard := {}
+	for who in Wardrobe.PARTNERS.size():
+		for n in range(1, 24):
+			var track := Sound.track_for(n, who)
+			heard[track] = true
+			own += int(track == Sound.THEMES[who])
+			if (track == "fifth") != (n == 11):
+				check(false, "the finished tune is only on floor 11, not on floor %d" % n)
+	check(Sound.THEMES.size() == Wardrobe.PARTNERS.size() and own == 7 * 4 and heard.size() == 7, "each partner has a theme and hears it on their floors, and all %d floor tracks get used" % heard.size())
+	var uneven := []
+	for track: String in Sound.TRACKS:
+		var short := 0
+		for s: String in Sound.STEMS:
+			var path := "res://audio/%s_%s.wav" % [track, s]
+			if ResourceLoader.exists(path):
+				var w: AudioStreamWAV = load(path)
+				var n := roundi(w.get_length() * w.mix_rate)
+				short = mini(short, n) if short else n
+		for s: String in Sound.STEMS:
+			var path := "res://audio/%s_%s.wav" % [track, s]
+			if ResourceLoader.exists(path):
+				var w: AudioStreamWAV = load(path)
+				if roundi(w.get_length() * w.mix_rate) % short:
+					uneven.append(track + "_" + s)
+			elif track in FIGHTS or track == "closing":
+				uneven.append(track + "_" + s + " missing")
+	check(uneven.is_empty(), "every layer of every track stays in step %s" % [uneven])
+	# Dying stops the tape and plays the epilogue once. Trying again brings the floor back at full speed.
+	sound.floor_music(1, 0)
+	sound.dying = true
+	for i in 200:
+		sound._process(0.016)
+	check(sound.epilogue.playing and not sound.player.playing, "dying stops the music and plays the epilogue")
+	sound.dying = false
+	sound.floor_music(1, 0)
+	check(sound.player.playing and is_equal_approx(sound.player.pitch_scale, 1.0), "trying again starts the floor over at full speed")
+	sound.lift(11)
+	sound.floor_music(11, 2)
+	check(sound.current == "fifth" and sound.mode == "calm", "the last call and floor 11 share one unbroken track")
 
 
 func _done() -> bool:
@@ -106,6 +157,9 @@ func _done() -> bool:
 	var drop: float = got.combat[2] - got["combat+shot"][2]
 	check(drop > 3.0 and drop < 10.0, "a shot pushes the music down by %.1f dB" % drop)
 	check(absf(got["combat after"][2] - got.combat[2]) < 2.5, "and it comes straight back (%.1f dB off)" % (got["combat after"][2] - got.combat[2]))
+	for n: String in FIGHTS:
+		var stands: float = got["solo beretta"][0] - got["over " + n][2]
+		check(absf(got["fight " + n][2] - got.combat[2]) < 2.5 and stands > 4.0, "%s is as loud as the rest (%.1f dB off) and a shot stands %.1f dB over it" % [n, got["fight " + n][2] - got.combat[2], stands])
 	for g: String in ["beretta", "1911", "tec9"]:
 		var over: float = got["solo " + g][0] - got["combat+shot"][2]
 		check(over > 4.0, "%s stands %.1f dB over combat music" % [g, over])
@@ -114,6 +168,7 @@ func _done() -> bool:
 	check(got["gun at 14 m"][0] < got["gun at 7 m"][0] - 3.0 and got["gun at 28 m"][0] < got["gun at 14 m"][0] - 3.0, "distance fades: %.1f, %.1f, %.1f dB" % [got["gun at 7 m"][0], got["gun at 14 m"][0], got["gun at 28 m"][0]])
 	check(got.step[0] < got["solo beretta"][0] - 12.0, "footsteps sit well under a shot")
 	check(got["quiet step"][0] < got.step[0] - 6.0, "sneaking is quieter than walking by %.1f dB" % (got.step[0] - got["quiet step"][0]))
+	_music()
 	# What guards hear is a rule, not a volume.
 	var lv := Level.generate(4242, 1)
 	var s := Sim.new(lv, 1, {}, 3)

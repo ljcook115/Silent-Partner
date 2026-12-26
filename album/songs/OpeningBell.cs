@@ -4,22 +4,22 @@ using System;
 using System.Collections.Generic;
 
 public static class OpeningBell {
-    const double T = 1 / 3.0; const int E = 40; // one step, in beats; E2
+    internal const double T = 1 / 3.0; internal const int E = 40; // one step, in beats; E2
     // Riff, four bars: step, length, semitones above E
-    static readonly double[][][] Riff = {
+    internal static readonly double[][][] Riff = {
         new double[][] { new double[] { 0, 1.7, 0 }, new double[] { 2, .8, 0 }, new double[] { 3, 1.7, 3 }, new double[] { 5, .8, 0 }, new double[] { 6, 2.6, 5 }, new double[] { 9, 1.7, 3 }, new double[] { 11, .8, 0 } },
         new double[][] { new double[] { 0, 1.4, 0 }, new double[] { 5, .8, 0 }, new double[] { 6, 1.7, 6 }, new double[] { 8, .8, 5 }, new double[] { 9, 1.7, 3 }, new double[] { 11, .8, 1 } },
         new double[][] { new double[] { 0, 1.7, 0 }, new double[] { 2, .8, 0 }, new double[] { 3, 1.7, 3 }, new double[] { 5, .8, 0 }, new double[] { 6, 2.6, 5 }, new double[] { 9, .8, 6 }, new double[] { 10, .8, 5 }, new double[] { 11, .8, 3 } },
         new double[][] { new double[] { 0, 1.7, 0 }, new double[] { 2, .8, 0 }, new double[] { 3, 1.7, -2 }, new double[] { 5, .8, -2 }, new double[] { 6, 1.7, 1 }, new double[] { 8, 1.6, 1 } } };
     // Chorus, eight bars: chord notes above E and the bass note under each bar. Em, C, Am, F to B7.
-    static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { 0, 3, 7 }, new int[] { 8, 0, 3 }, new int[] { 8, 0, 3 }, new int[] { 5, 8, 0 }, new int[] { 5, 8, 0 }, new int[] { 1, 5, 8 }, new int[] { 7, 11, 2, 5 } };
-    static readonly int[] Roots = { 0, 0, -4, -4, 5, 5, 1, 7 };
-    static readonly int[][] Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 7 }, new int[] { 5, 8, 7, 1 } }; // the same four holes as Closing
+    internal static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { 0, 3, 7 }, new int[] { 8, 0, 3 }, new int[] { 8, 0, 3 }, new int[] { 5, 8, 0 }, new int[] { 5, 8, 0 }, new int[] { 1, 5, 8 }, new int[] { 7, 11, 2, 5 } };
+    internal static readonly int[] Roots = { 0, 0, -4, -4, 5, 5, 1, 7 };
+    internal static readonly int[][] Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 7 }, new int[] { 5, 8, 7, 1 } }; // the same four holes as Closing
 
     static bool In(int bar, int from, int to) { return bar >= from && bar < to; }
     // Chord notes just under a melody note, the way an organist fills out a tune with one hand.
     public static List<int> Under(int top, int key, int[] chord, int count) { List<int> l = new List<int>(); for (int n = top - 3; n > top - 20 && l.Count < count; n--) foreach (int c in chord) if (((n - key - c) % 12 + 12) % 12 == 0) { l.Add(n); n -= 2; break; } return l; }
-    static void Hook(List<Note> to, int bar, int key, int octave, int fill, double vel) {
+    internal static void Hook(List<Note> to, int bar, int key, int octave, int fill, double vel) {
         double[] at = { 0, 3, 6, 9 }, len = { 2.6, 2.6, 2.6, 8 };
         for (int p = 0; p < 4; p++) for (int i = 0; i < 4; i++) { int top = key + octave * 12 + Tune[p][i]; double b = (bar + p * 2) * 4 + at[i] * T; to.Add(new Note(b, len[i] * T, top, vel)); foreach (int n in Under(top, key, Chords[p * 2], fill)) to.Add(new Note(b, len[i] * T, n, vel * .5)); }
     }

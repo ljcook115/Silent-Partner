@@ -1,10 +1,10 @@
 // Track 1, "Whereas". Title screen. F minor, 92 bpm. One note of the tune to a bar, so each phrase is five bars long:
 // four notes and an empty bar. The machine that drives the rest of the album is switched on behind it.
 public static class Whereas {
-    const int F = 29, R = Rig.R;
-    static readonly int[] Bass = { R, 0, R, 0, R, 0, 0, R, R, 0, R, 0, R, 0, 12, 0 }, Arp = { 0, R, R, 7, R, R, 3, R, R, 10, R, R, 7, R, 12, R };
-    static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -2, 3, 7 }, new int[] { -4, 0, 8 }, new int[] { 1, 5, 8 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 7 }, new int[] { 5, 8, 7, 1 } };
-    static readonly int[] Roots = { 0, -2, -4, 1 };
+    internal const int F = 29, R = Rig.R;
+    internal static readonly int[] Bass = { R, 0, R, 0, R, 0, 0, R, R, 0, R, 0, R, 0, 12, 0 }, Arp = { 0, R, R, 7, R, R, 3, R, R, 10, R, R, 7, R, 12, R };
+    internal static readonly int[][] Chords = { new int[] { 0, 3, 7 }, new int[] { -2, 3, 7 }, new int[] { -4, 0, 8 }, new int[] { 1, 5, 8 } }, Tune = { new int[] { 3, 7, 8, 2 }, new int[] { 3, 7, 10, 7 }, new int[] { 3, 8, 10, 7 }, new int[] { 5, 8, 7, 1 } };
+    internal static readonly int[] Roots = { 0, -2, -4, 1 };
 
     public static void Render(string dir) {
         Song s = new Song(92, 61, 3); s.HallTime = 4; Rig r = new Rig(s);
