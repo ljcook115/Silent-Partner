@@ -1,5 +1,6 @@
 # Grows the haircuts in models/hair, and paints the strips they are made of. How each is cut is in Strips.cs; who can
-# wear what is in Cast.cs. make_hair.ps1 [-who guard_a,guard_b] [-cut side,beard] [-paint]
+# wear what is in Cast.cs. The beard cut also repaints the shade under the beard in models/<name>.bin; its outline is BeardLine
+# in Groom.cs. make_hair.ps1 [-who guard_a,guard_b] [-cut side,beard] [-paint]
 param([string[]]$who = @(), [string]$cut = "", [switch]$paint, [string]$to = "")
 $root = Split-Path $PSScriptRoot; $out = if ($to) { $to } else { "$root\models\hair" }; New-Item -ItemType Directory -Force $out | Out-Null
 if ($paint) {

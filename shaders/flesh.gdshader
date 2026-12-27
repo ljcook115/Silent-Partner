@@ -28,6 +28,16 @@ float noise(vec2 p) {
 	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
 
+// Shaved hairs: a dark speck somewhere in each cell of the skin's own texture, which lies evenly over the jaw.
+float speck(vec2 p) {
+	p += 0.35 * sin(p.yx * 0.73 + 1.7 * sin(p * 0.31));                        // so the cells don't line up in rows
+	vec2 i = floor(p);
+	float size = 0.10 + 0.32 * hash(i + 0.71);
+	return (1.0 - smoothstep(size * 0.4, size, length(fract(p) - 0.5 - 0.62 * (vec2(hash(i), hash(i + 0.37)) - 0.5)))) * smoothstep(0.10, 0.45, hash(i + 0.13));
+}
+// How plainly the specks show: not from afar, nor where the texture is stretched, as under the jaw, and they would grow into freckles.
+float plain(vec2 p, vec3 at) { float d = max(length(fwidth(p)), 0.0001); return smoothstep(1.5, 4.0, 1.0 / d) * smoothstep(0.0017, 0.0012, length(fwidth(at)) / d); }
+
 void vertex() { paint = COLOR.rgb; }
 
 float seam(float d, float w) { return 1.0 - smoothstep(w * 0.5, w, abs(d)); }
@@ -45,7 +55,9 @@ void fragment() {
 	// The texture's scalp is darker and greyer than the face.
 	float ahead = paint.b - 0.5;
 	float grain = mix(0.75, 0.55 + 0.6 * hash(floor(r * 1500.0)), near);
-	float beard = clamp(shadow * smoothstep(0.02, 0.75, paint.g) * grain, 0.0, 1.0);
+	vec2 cell = UV * 1000.0;
+	float shaved = mix(0.75, 0.58 + 1.50 * speck(cell), plain(cell, VERTEX));
+	float beard = clamp(shadow * smoothstep(0.02, 0.75, paint.g) * shaved, 0.0, 1.0);
 	c = mix(c, c * 0.42 + hair * 0.30, beard);
 	float under = clamp(scalp * smoothstep(0.02, 0.35, paint.r) * grain, 0.0, 1.0);
 	c = mix(c, c * 0.06 + hair * 0.45, under);
