@@ -1,5 +1,5 @@
 """Paints the small repeating surface textures: leather grain, woven wool, skin pores, and soft blotches.
-Red and green are the slope, blue the height. python detail.py <folder>"""
+Red and green are the slope, blue the height. python grain.py <folder>"""
 import sys, zlib, struct
 from multiprocessing import Pool
 import numpy as np
@@ -26,12 +26,12 @@ def pack(h, strength):
 def make(what):
     folder = sys.argv[1]
     if what == "leather":
-        a, b = cells(56, 1); c, d = cells(23, 2); h = np.clip((b - a) * 2.6, 0, 1) ** .6 * .6 + np.clip((d - c) * 3.5, 0, 1) ** .5 * .28 + fbm(3, 30, 4) * .2; save(folder + "/leather.png", pack(h / h.max(), 3.2))
+        a, b = cells(56, 1); c, d = cells(23, 2); h = np.clip((b - a) * 2.6, 0, 1) ** .6 * .6 + np.clip((d - c) * 3.5, 0, 1) ** .5 * .28 + fbm(3, 30, 4) * .2; save(folder + "/grain_leather.png", pack(h / h.max(), 3.2))
     if what == "wool":
-        y, x = np.mgrid[0:N, 0:N] / N * 2 * np.pi; w = .5 + .5 * np.sin((x + y) * 30 + (fbm(5, 40, 3) - .5) * 2.2); t = .5 + .5 * np.sin((x - y) * 60); h = w * .6 + w * t * .25 + fbm(6, 90, 3) * .35; save(folder + "/wool.png", pack(h / h.max(), 1.6))
+        y, x = np.mgrid[0:N, 0:N] / N * 2 * np.pi; w = .5 + .5 * np.sin((x + y) * 30 + (fbm(5, 40, 3) - .5) * 2.2); t = .5 + .5 * np.sin((x - y) * 60); h = w * .6 + w * t * .25 + fbm(6, 90, 3) * .35; save(folder + "/grain_wool.png", pack(h / h.max(), 1.6))
     if what == "pores":
-        a, b = cells(64, 7); c, d = cells(30, 8, .95); pit = np.exp(-(a / .20) ** 2) * (np.random.default_rng(1).random((64, 64)).repeat(16, 0).repeat(16, 1) * .7 + .3); lines = np.clip((d - c) * 5, 0, 1) ** .5; h = 1 - pit * .45 - (1 - lines) * .20 - fbm(9, 60, 3) * .15; save(folder + "/pores.png", pack(np.clip(h, 0, 1), 2.4))
+        a, b = cells(64, 7); c, d = cells(30, 8, .95); pit = np.exp(-(a / .20) ** 2) * (np.random.default_rng(1).random((64, 64)).repeat(16, 0).repeat(16, 1) * .7 + .3); lines = np.clip((d - c) * 5, 0, 1) ** .5; h = 1 - pit * .45 - (1 - lines) * .20 - fbm(9, 60, 3) * .15; save(folder + "/skin_pores.png", pack(np.clip(h, 0, 1), 2.4))
     if what == "blotch":
-        a, b, c = fbm(11, 3, 6), fbm(12, 9, 5), fbm(13, 4, 5, stretch=(1, .3)); save(folder + "/blotch.png", np.stack([a, b, c], -1))
+        a, b, c = fbm(11, 3, 6), fbm(12, 9, 5), fbm(13, 4, 5, stretch=(1, .3)); save(folder + "/skin_blotch.png", np.stack([a, b, c], -1))
 if __name__ == "__main__":
     with Pool(4) as p: p.map(make, ["leather", "wool", "pores", "blotch"])

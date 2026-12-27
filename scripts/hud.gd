@@ -23,7 +23,7 @@ const CONTROLS := [
 	["Move", [["WASD", "Move"], ["Shift / C", "Sneak, or toggle it"], ["Space", "Vault a desk, or dodge roll"], ["Into a wall", "Take cover. Aim to lean out"]]],
 	["Shoot", [["Left click", "Fire, or swing the bat"], ["Right click", "Aim. At the floor in front of them: legs"], ["R", "Reload"], ["X  1  2", "Switch weapon"], ["G", "Throw what you're holding"]]],
 	["Hand to hand", [["F, unseen", "Neck snap. Choke if you sneak up"], ["F face to face", "Strike. Three make a combo"], ["F while reeling", "Finisher: kick, throw or suplex"]]],
-	["Other", [["E", "Take a weapon, drag a body, copy files"], ["Q", "Toss a coin to lure guards"], ["Mouse wheel", "Camera height"], ["F3", "Old or new character models"], ["F1", "Lighting window"], ["Esc", "Pause"]]],
+	["Other", [["E", "Take a weapon, drag a body, copy files"], ["Q", "Toss a coin to lure guards"], ["Mouse wheel", "Camera height"], ["F1", "Lighting window"], ["Esc", "Pause"]]],
 ]
 
 var sim: Sim

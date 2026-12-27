@@ -166,20 +166,14 @@ func _process(dt: float) -> bool:
 			check(at.distance_to(Vector2(0.5, 0.5)) < 0.16, "the camera centres on a finisher (%s, pointer at %s)" % [at, main.get_viewport().get_mouse_position() / m])
 			check(main.height_now < float(get_meta("height")) * 0.75, "and closes in")
 			main.hush_t = 0.0
-			set_meta("hero", main.hero.get_instance_id())
-			key(KEY_F3, true); key(KEY_F3, false)
 		23:
-			check(not NewLook.wanted and main.hero.get_instance_id() != int(get_meta("hero")), "F3 swaps to the old character models")
-			check(main.figures.values().all(func(f: Figure) -> bool: return not f.hair is StripHair), "F3 gives the guards their old hair")
-			key(KEY_F3, true); key(KEY_F3, false)
 			main.calls = true
 			main.heard = 0
 			main._start_floor()
 			check(main.state == 5, "the lift phone rings before a floor")
 			key(KEY_SPACE, true); key(KEY_SPACE, false)
 		24:
-			check(NewLook.wanted, "and back to the new ones")
-			check(main.figures.values().all(func(f: Figure) -> bool: return f.hair is StripHair or f.model == "heavy"), "guards wear the new hair")
+			check(main.figures.values().all(func(f: Figure) -> bool: return f.hair is StripHair or f.model == "heavy"), "everybody has their hair")
 			check(main.state == 5 and main.hud.line_at == 0, "Space finishes the line")
 			key(KEY_SPACE, true); key(KEY_SPACE, false)
 		25:

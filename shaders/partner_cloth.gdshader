@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
-// Trial clothes. Folds are real geometry from the cloth simulation; grain comes from painted textures, which stay
+// The partners' clothes. Folds are real geometry from the cloth simulation; grain comes from painted textures, which stay
 // clean at a distance, unlike the pixel-by-pixel bumps of shaders/garment.gdshader.
 uniform sampler2D diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D norm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;

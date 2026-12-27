@@ -22,7 +22,7 @@ const PARTNERS := [
 ## How each of them wears their hair, and its colour: a name from DYES. The Broker's is under his mask.
 const CUT := {"player_suit": "knot", "player_red": "mohawk", "player_coat": "fade"}
 const DYE := {"player_suit": "Ink", "player_red": "Natural", "player_coat": "Silver"}
-## How the older hair behind F3 draws each cut. spread and frizz: how loosely strands stand round each guide hair.
+## How hair drawn hair by hair (hair.gd) looks in each cut. spread and frizz: how loosely strands stand round each guide hair.
 const STYLES := {
 	"knot": {"gloss": 1.4, "frizz": 0.0008},
 	"mohawk": {"gloss": 0.9, "spread": 0.0020, "frizz": 0.0008},
@@ -182,8 +182,8 @@ static func dress(model: String, d: Dictionary) -> Array:
 			out.append(garment(w[0], Color(w[1]), w[2], d.means[i], w[3], Color(w[4]) if w.size() > 4 else Color.GRAY))
 			continue
 		match s:
-			Models.SKIN: out.append(_skin(look, hair, d, 0.0 if NewLook.styled(model) else look.get("scalp", 0.0)))
-			Models.HAIR: out.append(NewLook.nothing() if NewLook.styled(model) else cap(cut))
+			Models.SKIN: out.append(_skin(look, hair, d, 0.0 if Haircuts.styled(model) else look.get("scalp", 0.0)))
+			Models.HAIR: out.append(Haircuts.nothing() if Haircuts.styled(model) else cap(cut))
 			Models.EYE: out.append(_eye(look.eye))
 			Models.BROW: out.append(_card(look.get("brow", "eyebrow001"), hair.darkened(0.25)))
 			Models.LASH: out.append(_card("lash", Color("0a0706")))

@@ -221,25 +221,6 @@ func _change_mask(which: int, by: int) -> void:
 	_save()
 
 
-## The old models or the new ones being tried out (scripts/new_look.gd), on the spot.
-func _swap_look() -> void:
-	sound.ui("ui")
-	NewLook.wanted = not NewLook.wanted
-	Wardrobe.dressed.clear()
-	var facing := hero.facing
-	var near := state != PLAY
-	hero.queue_free()
-	_dress_hero()
-	hero.facing = facing
-	if not near:
-		hero.hair.detail(clampf(1.6 / height, 0.05, 1.0))
-		hero.close_up(false)
-	for f: Figure in figures.values():
-		if is_instance_valid(f):
-			f.restyle()
-			f.hair.detail(0.05)
-
-
 func _dress_hero() -> void:
 	Figure.partner = Wardrobe.PARTNERS[partner].model
 	hero = Figure.new("player")
@@ -428,8 +409,6 @@ func _unhandled_input(e: InputEvent) -> void:
 				_pause(true)
 			elif state == PAUSE:
 				_pause(false)
-		if e.physical_keycode == KEY_F3 and state in [TITLE, CALL, PLAY] and not hero.doll:
-			_swap_look()
 		if state == CALL and e.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_E, KEY_F]:
 			hud.press_on()
 			pressed.clear()
@@ -1047,7 +1026,7 @@ func _camera(dt: float) -> void:
 	zoom = lerpf(zoom, p.ads if state == PLAY else 0.0, 1.0 - exp(-7.0 * dt))
 	if state == PLAY:
 		var m := get_viewport().get_mouse_position() / get_viewport().get_visible_rect().size - Vector2(0.5, 0.5)
-		if pilot.is_valid():
+		if true:
 			m = Vector2.from_angle(p.ang) * 0.25
 		# Aiming pushes the view out along the shot and closes in.
 		var near := height_now / 22.0

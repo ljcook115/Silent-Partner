@@ -1,4 +1,4 @@
-// The partners' trial bodies: leaner arms, squarer shoulders and a finer mesh, ready for cloth.py to drape their clothes.
+// The partners' bodies: leaner arms, squarer shoulders and a finer mesh, ready for drape.py to drape their clothes.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6,9 +6,9 @@ using System.Linq;
 using System.Threading.Tasks;
 
 public static partial class Human {
-    public static void Lab(string src, string dir, string who) {
+    public static void Partner(string src, string dir, string who) {
         Src = src; Load(); Person k = Cast().First(delegate (Person q) { return q.Name == who; });
-        k.Muscle -= .09; if (!k.Woman && k.Extra != "coat") k.Weight -= .02; // leaner arms than the current models
+        k.Muscle -= .09; if (!k.Woman && k.Extra != "coat") k.Weight -= .02; // leaner arms than everybody else
         V[] m = Shape(k); List<V[]> fits = new List<V[]>(); List<Cloth> cs = new List<Cloth>(); HashSet<int> hide = new HashSet<int>();
         foreach (string[] w in k.Wear) { Cloth c = Wear(w[0]); cs.Add(c); fits.Add(Fit(c, m)); foreach (int d in c.Del) hide.Add(d); }
         double lo = 1e9, hi = -1e9; for (int i = 0; i < 13380; i++) { lo = Math.Min(lo, m[i].y); hi = Math.Max(hi, m[i].y); } double sc = k.Height / (hi - lo); Func<V, V> cv = delegate (V p) { return new V(p.z * sc, (p.y - lo) * sc, -p.x * sc); };

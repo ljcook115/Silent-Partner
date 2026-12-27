@@ -53,8 +53,9 @@ Kicks and punches work too, slowly, and you can dive through a wall that is alre
 | `scripts/models.gd`, `wardrobe.gd` | Loads people and guns. Clothes, skin, and each character's haircut and hair colour are in the wardrobe, and so are the Broker's masks and their colours, the only things a player can change |
 | `scripts/props.gd` | Loads the furniture and worn accessories made in Blender. Every furniture colour and finish is in its table |
 | `scripts/strip_hair.gd` | Hair: painted strips with fine hairs over them. `shaders/hair_strip.gdshader` and `hair_fine.gdshader` draw it, and `hair_leads.glsl` swings long cuts on the graphics card |
-| `scripts/new_look.gd` | How each haircut is drawn, and the F3 switch between the old and new looks |
-| `scripts/hair.gd` | The older hair, drawn hair by hair, behind F3 |
+| `scripts/haircuts.gd` | Who wears which haircut and how each is drawn |
+| `scripts/partner_body.gd` | Skin, eyes and fabric for the four partners. `shaders/partner_skin.gdshader`, `partner_cloth.gdshader` and `partner_eye.gdshader` draw them |
+| `scripts/hair.gd` | The base every kind of hair shares |
 | `scripts/story.gd` | Every line anybody says: the lift phone calls, the targets on each floor, and what guards shout |
 | `scripts/hud.gd`, `overlay.gd`, `radar.gd` | What the menus and readouts have to say, the crosshair, prompts and speech, and the radar |
 | `scripts/look.gd`, `look_neon.gd` | How all of that is drawn. The interface is called After Hours. `look_paper.gd` and `look_clean.gd` are two earlier ones the game no longer uses |
@@ -73,10 +74,14 @@ Kicks and punches work too, slowly, and you can dive through a wall that is alre
 | `tools/Strips.cs`, `strips.py`, `fur.py` | Cuts everyone's hair, paints the strips it is made of, and grows the bull's coat |
 | `tools/Groom.cs` | Grows the older hair, and the tools both kinds share |
 | `tools/Tailor.cs` | Long tie, armoured coat, ballistic vest |
+| `tools/Partners.cs`, `drape.py`, `drape_join.py` | The four partners' bodies, and the cloth simulation that gives their clothes real folds |
+| `tools/grain.py` | Paints the grain of leather, wool and skin |
 | `tools/Sculpt.cs` | The player's guns, the bat, the bull mask and gun attachments |
 | `tools/human` | Source bodies, clothes and skins from MakeHuman |
 
 `tools/make_icons.gd` redraws the menu portraits and weapon pictures in `ui/` from the models: `godot --path . --script tools/make_icons.gd`. Add `-- mp5,ak` to redraw only those guns, or `-- faces` for only the portraits.
+
+`tools/make_bodies.ps1` rebuilds the four partners in about a minute, and needs Blender. `make_models.ps1` runs it for you. Add `-who player_red` for one of them, or `-paint` to repaint the grain.
 
 `tools/make_hair.ps1` rebuilds every haircut and beard, in about half a minute. Add `-who guard_a` for one person, `-cut side,beard` for some of their cuts, or `-paint` to repaint the strips.
 

@@ -4,6 +4,8 @@ param([string]$only = "", [switch]$textures)
 $root = Split-Path $PSScriptRoot
 Add-Type -Path "$PSScriptRoot\Sculpt.cs", "$PSScriptRoot\Human.cs", "$PSScriptRoot\Cast.cs", "$PSScriptRoot\Groom.cs", "$PSScriptRoot\Tailor.cs" -ReferencedAssemblies System.Core, System.Web.Extensions, System.Drawing
 [Human]::All("$PSScriptRoot\human", "$root\models", $only)
+$partners = "player_suit", "player_red", "player_coat", "player_bull" | Where-Object { -not $only -or $_ -like "*$only*" }
+if ($partners) { & "$PSScriptRoot\make_bodies.ps1" -who $partners }
 if (-not $only -or $only -eq "gun") { [Sculpt]::Guns("$root\models") }
 
 if ($textures) {

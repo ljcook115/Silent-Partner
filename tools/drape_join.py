@@ -1,4 +1,4 @@
-"""Puts simulated garments back into a person: python join.py <folder> <person>"""
+"""Puts simulated garments back into a person: python drape_join.py <folder> <person>"""
 import sys, os
 import numpy as np
 folder, who = sys.argv[1:3]

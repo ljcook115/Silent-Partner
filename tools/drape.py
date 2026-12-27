@@ -1,6 +1,6 @@
 """Drapes the clothes: gives every sleeve, body and trouser leg a little more cloth than it needs, lets Blender's
 cloth simulation settle it on the body, and writes the folds back into the person.
-blender -b --factory-startup -P cloth.py -- <folder> <person>   (reads .raw and .skin, writes .bin)"""
+blender -b --factory-startup -P drape.py -- <folder> <person>   (reads .raw and .skin, writes .bin)"""
 import sys, os, time
 import bpy
 import numpy as np

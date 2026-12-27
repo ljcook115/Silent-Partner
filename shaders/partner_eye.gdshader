@@ -1,5 +1,5 @@
 shader_type spatial;
-// Trial eyes: wet but not glassy, shaded by the lid above and pinker toward the corners.
+// The partners' eyes: wet but not glassy, shaded by the lid above and pinker toward the corners.
 uniform sampler2D diff : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 eye = vec3(0.09, 1.72, 0.03);
 void fragment() {

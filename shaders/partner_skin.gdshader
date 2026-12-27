@@ -1,5 +1,5 @@
 shader_type spatial;
-// Trial skin: redder where blood is close, yellower on the brow, greyer where a beard is shaved; pores and lines
+// The partners' skin: redder where blood is close, yellower on the brow, greyer where a beard is shaved; pores and lines
 // from a painted texture; an oily second highlight; shadow in the eye sockets and under the lip.
 uniform sampler2D diff : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D norm : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;

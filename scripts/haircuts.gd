@@ -1,10 +1,8 @@
-class_name NewLook
+class_name Haircuts
 extends RefCounted
-## The new look. Hair is made of strips with fine hairs over them (scripts/strip_hair.gd, grown by tools/Strips.cs) for
-## everyone. The partners' new bodies, skin and clothes are still being tried out, and are built in lab/. F3 switches
-## between all this and the old look, and anything whose files are missing keeps its old one.
+## Hair for everyone: strips with fine hairs over them (scripts/strip_hair.gd, grown by tools/Strips.cs), and the scalp
+## that shows between them.
 
-const BODIES := "res://lab/out/models/"
 ## How each haircut is drawn. card: width of a strip in metres. slim: how much it narrows toward its tip. paint: which
 ## picture it wears. kids: how many fine hairs are drawn round each one that was grown, spread and frizz: how loosely.
 ## width: of a fine hair. stiff: how closely long hair keeps its style as it swings.
@@ -29,45 +27,19 @@ const CUTS := {
 	"fur": {"fur": true, "kids": 2, "width": 0.00046, "spread": 0.0019, "frizz": 0.0005, "stray": 0.01, "gloss": 0.7},
 }
 const WORN := {"guard_a": "crop", "guard_b": "coil", "guard_c": "side", "guard_d": "pony", "guard_e": "tousle", "elite_a": "slick", "elite_b": "slick", "target_a": "pomp", "target_b": "side"}
-## [at the roots, at the tips] where the old hair's colours don't suit the new.
+## [at the roots, at the tips] where the colours in the wardrobe don't suit this kind of hair.
 const TINTS := {"player_suit": ["0a0705", "180e08"], "player_red": ["3a2208", "a06a22"], "player_coat": ["060504", "110d0a"]}
-static var wanted := not OS.get_cmdline_user_args().has("old-looks")
 
 
-## Whether this person has a new body.
-static func on(model: String) -> bool:
-	return wanted and model.begins_with("player_") and FileAccess.file_exists(BODIES + model + ".bin")
-
-
-## Whether this person's haircut has a new version.
+## Whether there is hair to draw. Heavies keep their helmets on.
 static func styled(model: String) -> bool:
-	return wanted and FileAccess.file_exists("%s%s@%s.strips" % [StripHair.DIR, model, cut(model)])
+	return FileAccess.file_exists("%s%s@%s.strips" % [StripHair.DIR, model, cut(model)])
 
 
 static func cut(model: String) -> String:
 	if model == "player_bull":
 		return Wardrobe.mask().coat
 	return Wardrobe.CUT.get(model, WORN.get(model, "none"))
-
-
-static func body(model: String) -> Dictionary:
-	if not on(model):
-		return Models.fetch(model)
-	var d := Models.fetch("../lab/out/models/" + model)
-	if not d.has("mouth"):
-		var h := Hair.fetch(model)
-		d.mouth = h.mouth
-		d.eye = h.eye
-	return d
-
-
-static func dress(f: Figure) -> void:
-	load("res://lab/lab_body.gd").new().dress(f, f.model)
-
-
-## Hide and muzzle to go under the bull's coat.
-static func cover(f: Figure) -> void:
-	load("res://lab/lab_body.gd").new().furry(f, f.model)
 
 
 static func hair(model: String) -> Hair:

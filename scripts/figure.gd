@@ -181,9 +181,9 @@ var gun_nudge := Vector3.ZERO            # the same for the gun and the hands on
 func _init(k := "player", seed_value := 0) -> void:
 	kind = k
 	model = partner if k == "player" else CAST[k][seed_value % CAST[k].size()]
-	var d := NewLook.body(model)
+	var d := Models.fetch(model)
 	joints = d.joints
-	torso = Torso.of(model + (" new" if NewLook.on(model) else ""), d)
+	torso = Torso.of(model, d)
 	for i in joints.size():
 		skel.add_bone("b%d" % i)
 		skel.set_bone_rest(i, Transform3D(Basis(), joints[i]))
@@ -210,8 +210,8 @@ func _init(k := "player", seed_value := 0) -> void:
 	_hands()
 	has_tie = Wardrobe.LOOKS[model].get("tie", false)
 	_barber(d)
-	if NewLook.on(model):
-		NewLook.dress(self)
+	if PartnerBody.has(model):
+		PartnerBody.dress(self)
 	l_upper = joints[R_ARM].distance_to(joints[R_FORE])
 	l_fore = joints[R_FORE].distance_to(joints[R_HAND])
 	l_thigh = joints[R_THIGH].distance_to(joints[R_SHIN])
@@ -230,8 +230,8 @@ func _init(k := "player", seed_value := 0) -> void:
 		mask = Models.gun(Wardrobe.mask().key, "mask_", Wardrobe.hide())
 		mask.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		add_child(mask)
-		if NewLook.on(model):
-			NewLook.cover(self)
+		if hair is StripHair:
+			PartnerBody.under_fur(self)
 	phase = fposmod(seed_value * 0.37, 1.0)
 
 
@@ -300,9 +300,9 @@ func stow(w: String) -> void:
 func _barber(d: Dictionary) -> void:
 	var l := Wardrobe.haircut(model)
 	var under := []
-	if NewLook.styled(model):
-		hair = NewLook.hair(model)
-		under = NewLook.scalp(model, hair)
+	if Haircuts.styled(model):
+		hair = Haircuts.hair(model)
+		under = Haircuts.scalp(model, hair)
 	else:
 		hair = Hair.new(model, l)
 		if l.get("style", "") != "":
@@ -318,19 +318,6 @@ func _barber(d: Dictionary) -> void:
 	scalp.skeleton = NodePath("..")
 	scalp.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	scalp.custom_aabb = body.custom_aabb
-
-
-## Changes between the old and new hair on the spot, for people whose body is the same either way.
-func restyle() -> void:
-	hair.queue_free()
-	if scalp:
-		scalp.queue_free()
-		scalp = null
-	var d := NewLook.body(model)
-	var mats := Wardrobe.dress(model, d)
-	for i in d.slots.size():
-		body.set_surface_override_material(i, mats[i])
-	_barber(d)
 
 
 # ------------------------------------------------------------------ fingers
@@ -1250,7 +1237,7 @@ func muzzle() -> Vector3:
 
 ## True if this part of the body is bare skin rather than something worn.
 func skinned(surface: int) -> bool:
-	var slots: PackedInt32Array = NewLook.body(model).slots
+	var slots: PackedInt32Array = Models.fetch(model).slots
 	return surface < slots.size() and slots[surface] == Models.SKIN
 
 
