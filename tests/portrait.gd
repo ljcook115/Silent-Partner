@@ -8,7 +8,7 @@ var figs: Array[Figure] = []
 var cam := Camera3D.new()
 var t := 0.0
 var lamps := []
-var hide := ""               # leave out "strands", "cap" or "shadows" to see what each layer does
+var hide := ""               # leave out "strands" or "shadows" to see what each layer does
 
 
 func _initialize() -> void:
@@ -56,14 +56,6 @@ func _initialize() -> void:
 		figs.append(f)
 		if hide == "strands":
 			f.hair.visible = false
-		if hide == "cap":
-			var d := Models.fetch(f.model)
-			for s in d.slots.size():
-				if d.slots[s] == Models.HAIR:
-					var m := StandardMaterial3D.new()
-					m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-					m.albedo_color = Color(0, 0, 0, 0)
-					f.body.set_surface_override_material(s, m)
 
 
 func _gap() -> float:

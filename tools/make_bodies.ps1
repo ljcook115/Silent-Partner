@@ -32,7 +32,7 @@ $bad = 0
 foreach ($w in $who) {
 	if (-not (Test-Path "$work\$w.4.npz") -or -not (Test-Path "$work\$w.5.npz")) { "$w FAILED: a garment is missing, so the model was left as it was"; $bad++; continue }
 	& $python "$PSScriptRoot\drape_join.py" $work $w
-	Copy-Item "$work\$w.bin" "$to\$w.bin"
+	Copy-Item "$work\$w.bin", "$work\$w.face" $to
 }
 Start-Sleep -Milliseconds 300; Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 exit $bad

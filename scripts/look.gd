@@ -1,7 +1,7 @@
 class_name Look
 extends RefCounted
 ## One direction for the interface: its fonts, colours, and how every readout, prompt and button is drawn.
-## The game uses look_neon.gd. look_paper.gd and look_clean.gd are earlier directions, kept but never loaded.
+## The game uses look_neon.gd.
 ## hud.gd decides what there is to say, a Look decides how it appears and where.
 
 var title := "?"

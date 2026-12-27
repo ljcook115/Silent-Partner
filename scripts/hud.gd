@@ -66,10 +66,6 @@ var score_shown := 0.0
 var score_kick := 0.0
 var hand_was := 0
 var mag_was := 0
-# Nothing sets these any more. They are here so that look_clean.gd, which the game no longer uses, still compiles.
-var goal_k := 0.0
-var gun_k := 0.0
-var peek_k := 0.0
 
 var faces: Array[Button] = []
 var picked := 0

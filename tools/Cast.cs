@@ -1,5 +1,5 @@
 // Who is in the game: body, face, clothes and hair for every character. Shapes are 0..1 amounts of
-// the files in tools/human/targets. Styles lists the haircuts the player can choose between; how each grows is in Groom.cs. Clothes list the garment, then "piece:slot" pairs.
+// the files in tools/human/targets. Style is the haircut; how each grows is in Strips.cs. Clothes list the garment, then "piece:slot" pairs.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,13 +15,13 @@ public static partial class Human {
 
     static List<Person> Cast() {
         List<Person> c = new List<Person>();
-        c.Add(new Person { Name = "player_suit", Height = 1.84, Age = 41, Muscle = .58, Weight = .42, Ideal = .7, Styles = W("long", "slick", "curtain", "knot", "pony", "side"), Beard = "full", Extra = "tie", Slim = .17, Fine = true,
+        c.Add(new Person { Name = "player_suit", Height = 1.84, Age = 41, Muscle = .58, Weight = .42, Ideal = .7, Style = "knot", Beard = "full", Extra = "tie", Slim = .17, Fine = true,
             Face = F("torso/measure-shoulder-dist-decr", .6, "cheek/l-cheek-bones-incr", .5, "cheek/l-cheek-volume-decr", .45, "chin/chin-width-incr", .25, "nose/nose-hump-incr", .2, "nose/nose-scale-vert-incr", .25, "head/head-rectangular", .35, "eyebrows/eyebrows-trans-down", .4, "eyebrows/eyebrows-angle-down", .7, "eyes/l-eye-height2-decr", .4, "forehead/forehead-temple-decr", .2, "mouth/mouth-scale-horiz-incr", .15),
             Wear = { SUIT3, SHOES, EYES, LASHES, W("eyebrow009", "0+:10") } });
-        c.Add(new Person { Name = "player_red", Height = 1.82, Age = 31, Muscle = .60, Weight = .38, Ideal = .85, Styles = W("quiff", "tousle", "mohawk", "mullet", "curtain", "buzz"), Beard = "goatee", Slim = .32, Fine = true,
+        c.Add(new Person { Name = "player_red", Height = 1.82, Age = 31, Muscle = .60, Weight = .38, Ideal = .85, Style = "mohawk", Beard = "goatee", Slim = .32, Fine = true,
             Face = F("torso/measure-shoulder-dist-decr", .6, "chin/chin-width-incr", .45, "chin/chin-jaw-drop-incr", .25, "chin/chin-prominent-incr", .3, "cheek/l-cheek-bones-incr", .35, "head/head-square", .45, "mouth/mouth-lowerlip-volume-incr", .35, "mouth/mouth-upperlip-volume-incr", .2, "nose/nose-width2-decr", .2, "eyes/l-eye-height2-decr", .25),
             Wear = { FIELD, W("shoes01", "0+:6"), EYES, LASHES, W("eyebrow001", "0+:10"), W("spamrakuen_sagerfrogs_glasses_01", "0:12", "1:12", "2:12", "3:11", "4:11", "5+:12") } });
-        c.Add(new Person { Name = "player_coat", Height = 1.86, Age = 44, Muscle = .68, Weight = .50, Ideal = .5, Cauc = .35, Afr = .35, Asian = .3, Styles = W("coil", "afro", "locs", "fade", "mohawk", "buzz"), Beard = "stubble", Extra = "coat", Slim = .28, Fine = true,
+        c.Add(new Person { Name = "player_coat", Height = 1.86, Age = 44, Muscle = .68, Weight = .50, Ideal = .5, Cauc = .35, Afr = .35, Asian = .3, Style = "fade", Beard = "stubble", Extra = "coat", Slim = .28, Fine = true,
             Face = F("torso/measure-shoulder-dist-decr", .4, "cheek/l-cheek-bones-incr", .45, "head/head-square", .3, "chin/chin-width-incr", .3, "eyebrows/eyebrows-trans-down", .3, "eyebrows/eyebrows-angle-down", .8, "nose/nose-width3-incr", .2, "neck/neck-scale-horiz-incr", .3),
             Wear = { FIELD, W("shoes03", "0+:6"), EYES, LASHES, W("eyebrow010", "0+:10") } });
         c.Add(new Person { Name = "player_bull", Height = 1.85, Age = 29, Muscle = .72, Weight = .46, Ideal = .7, Style = "", Slim = .26, Fine = true,

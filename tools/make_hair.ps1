@@ -1,12 +1,12 @@
-# Grows the haircuts in models/hair, and paints the strips they are made of. How each is cut is in Strips.cs; who can
-# wear what is in Cast.cs. The beard cut also repaints the shade under the beard in models/<name>.bin; its outline is BeardLine
+# Grows the haircuts in models/hair, and paints the strips they are made of. How each is cut is in Strips.cs; who
+# wears what is in Cast.cs. The beard cut also repaints the shade under the beard in models/<name>.bin; its outline is BeardLine
 # in Groom.cs. make_hair.ps1 [-who guard_a,guard_b] [-cut side,beard] [-paint]
 param([string[]]$who = @(), [string]$cut = "", [switch]$paint, [string]$to = "")
 $root = Split-Path $PSScriptRoot; $out = if ($to) { $to } else { "$root\models\hair" }; New-Item -ItemType Directory -Force $out | Out-Null
 if ($paint) {
 	$python = Get-ChildItem "C:\Program Files\Blender Foundation\*\*\python\bin\python.exe" | Select-Object -Last 1
 	& $python.FullName "$PSScriptRoot\strips.py" "$root\models\tex"
-	foreach ($k in "straight", "curl", "rope") {
+	foreach ($k in "straight", "curl") {
 		$f = "$root\models\tex\strip_$k.png.import"
 		if (-not (Test-Path $f)) { [IO.File]::WriteAllText($f, "[remap]`n`nimporter=`"texture`"`ntype=`"CompressedTexture2D`"`n`n[deps]`n`nsource_file=`"res://models/tex/strip_$k.png`"`n`n[params]`n`ncompress/mode=2`ncompress/high_quality=true`ncompress/normal_map=2`nmipmaps/generate=true`nmipmaps/limit=-1`nprocess/fix_alpha_border=false`ndetect_3d/compress_to=0`n") }
 	}

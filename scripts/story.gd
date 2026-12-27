@@ -8,8 +8,6 @@ extends RefCounted
 ## recorded before the fall: each signature crossed off plays the next tape. That is why it never answers a
 ## question. Whoever is still standing at the top inherits the firm.
 
-const FIRM := "Ostrander Pike"
-
 ## Floor -> who has to die there and what they did, or which file is wanted. Floors past the end get acting managers.
 const FLOORS := {
 	1: {"name": "Mr. Halloway", "role": "Chief Financial Officer", "clause": "Clause 1. Introductions"},

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Blood, acted out in the real game: film strips of each kind of hit, and checks on where it all ends up.
-##   godot --path . --script tests/gore.gd -- <out dir> <scene or all> [near | far] [interface 0-2]
+##   godot --path . --script tests/gore.gd -- <out dir> <scene or all> [near | far]
 ## Scenes: head chest leg blunt suplex punch bat beat glass storm
 
 const SCENES := ["head", "chest", "leg", "blunt", "suplex", "punch", "bat", "beat", "glass", "storm"]

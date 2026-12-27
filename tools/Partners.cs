@@ -27,11 +27,11 @@ public static partial class Human {
         k.Slim += .08; Slim(k, r, bits);
         // Tailored shoulders: a squarer line where the padding sits, instead of cloth following the muscle.
         double pad = k.Wear[0] == FIELD ? .009 : .016; foreach (Bit b in bits) if (b.Mat == JACKET) for (int i = 0; i < b.P.Count; i++) for (int s = 0; s < 2; s++) { double z = s == 0 ? 1 : -1; V v = b.P[i] - r.J[5 + s * 3]; if (b.P[i].z * z < .02) continue; double along = (v.z * z - v.y) * .7071, up = (v.z * z + v.y) * .7071; double g = Math.Exp(-Math.Pow((along + .012) / .050, 2)) * Smooth(.0, .055, up); b.P[i] = b.P[i] + new V(0, pad * g, z * pad * .35 * g); } Finish(k, r, bits, bp, bw);
-        Head h = Study(r, m, bp, bn, bw, bits);
-        // Where hair and beard grow is painted on the skin for its shader. The hair itself is grown by tools/Strips.cs.
-        Hairline(h); BeardLine(k, h); skin0.Paint = new List<float[]>();
-        for (int i = 0; i < skin0.P.Count; i++) { bool head = skin0.W[i][4] > .5; skin0.Paint.Add(new float[] { head ? (float)scalpArea(skin0.P[i], skin0.N[i], 1) : 0, head ? (float)beardArea(skin0.P[i], skin0.N[i], 1) : 0 }); }
-        Save(Path.Combine(dir, who + ".raw"), bits.Where(delegate (Bit b) { return b.Mat != CAP; }).ToList(), r, k);
+        Head h = Study(r, m, bp, bn, bw, bits); using (BinaryWriter w = new BinaryWriter(File.Create(Path.Combine(dir, who + ".face")))) foreach (V v in new V[] { h.Mouth, h.Eye }) { w.Write((float)v.x); w.Write((float)v.y); w.Write((float)v.z); }
+        // Where the beard grows is painted on the skin for its shader. The hair itself is grown by tools/Strips.cs.
+        BeardLine(k, h); skin0.Paint = new List<float[]>();
+        for (int i = 0; i < skin0.P.Count; i++) { bool head = skin0.W[i][4] > .5; skin0.Paint.Add(new float[] { 0, head ? (float)beardArea(skin0.P[i], skin0.N[i], 1) : 0 }); }
+        Save(Path.Combine(dir, who + ".raw"), bits, r, k);
         using (BinaryWriter w = new BinaryWriter(File.Create(Path.Combine(dir, who + ".skin")))) { w.Write(bp.Length); foreach (V p in bp) { w.Write((float)p.x); w.Write((float)p.y); w.Write((float)p.z); } w.Write(bf.Sum(delegate (int[] f) { return f.Length - 2; })); foreach (int[] f in bf) for (int q = 1; q + 1 < f.Length; q++) { w.Write(f[0]); w.Write(f[q]); w.Write(f[q + 1]); } }
     }
 }

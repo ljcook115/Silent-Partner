@@ -1,5 +1,5 @@
 class_name StripHair
-extends Hair
+extends Node3D
 ## A haircut made of strips: ribbons painted with a lock of hair each, fine hairs lying over them, and a few lead hairs
 ## that carry the movement (shaders/hair_leads.glsl). Grown by tools/Strips.cs. Also draws beards, and the bull's coat.
 
@@ -7,6 +7,9 @@ const DIR := "res://models/hair/"
 const FEEL := [0.72, 0.940, 0.8, 0.30]     # how the leads move: see `feel` in hair_leads.glsl
 const FAR := 0.42                          # share of the strips drawn on distant guards, and how much wider they are
 const WIDER := 1.5
+const STEP := 1.0 / 120.0
+
+static var cache := {}
 static var lead_shader := RID()
 static var lead_pipe := RID()
 static var crowds := {}                    # so-and-so many copies of a ribbon, shared by everyone who needs that many
@@ -24,12 +27,26 @@ var beards: Array[Layer] = []
 var info: Dictionary
 var fur := false                     # grows on the mask rather than the head
 var held := Transform3D.IDENTITY
+var live := false                    # long enough to swing, on the graphics card
+var stiff := 1.0
+var fresh := true
+var time := 0.0
+var last := Vector3.ZERO
+var tip := Vector3.ZERO              # how far short hair lags behind
+var tip_v := Vector3.ZERO
+# Simulation resources, owned by the render thread
+var rd: RenderingDevice
+var bufs: Array[RID] = []
+var tex := RID()
+var params := RID()
+var group := RID()
+var shown := Texture2DRD.new()
 
 
 ## Everything in one file: {centre, radii, knot, nodes, fine, strips, leads, fine_map, strips_map}.
 static func read(file: String) -> Dictionary:
-	if Hair.cache.has(file):
-		return Hair.cache[file]
+	if cache.has(file):
+		return cache[file]
 	var f := FileAccess.open(DIR + file, FileAccess.READ)
 	if not f:
 		push_error("No hair at " + DIR + file)
@@ -47,7 +64,7 @@ static func read(file: String) -> Dictionary:
 	if d.leads.count:
 		for part: String in ["fine", "strips"]:
 			d[part].map = _table(2, d[part].count, f.get_buffer(d[part].count * 32))
-	Hair.cache[file] = d
+	cache[file] = d
 	return d
 
 
@@ -58,7 +75,7 @@ static func _table(w: int, h: int, bytes: PackedByteArray) -> Texture2D:
 ## Quads along the hair, `across` points wide, with a point at every `step`th node.
 static func ribbon(n: int, across: int, step := 1) -> ArrayMesh:
 	var key := "ribbon %d %d %d" % [n, across, step]
-	if not Hair.cache.has(key):
+	if not cache.has(key):
 		var p := PackedVector3Array()
 		var ix := PackedInt32Array()
 		for i in ceili((n - 1.0) / step) + 1:
@@ -74,8 +91,8 @@ static func ribbon(n: int, across: int, step := 1) -> ArrayMesh:
 		a[Mesh.ARRAY_INDEX] = ix
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		Hair.cache[key] = m
-	return Hair.cache[key]
+		cache[key] = m
+	return cache[key]
 
 
 static func crowd(mesh: ArrayMesh, n: int) -> MultiMesh:
@@ -93,8 +110,10 @@ static func crowd(mesh: ArrayMesh, n: int) -> MultiMesh:
 	return crowds[key]
 
 
+## Without a look there is no hair to draw.
 func _init(model: String, look: Dictionary) -> void:
-	super("", {})
+	if look.is_empty():
+		return
 	info = read("%s@%s.strips" % [model, look.style])
 	if info.is_empty():
 		return
@@ -105,7 +124,7 @@ func _init(model: String, look: Dictionary) -> void:
 	if not fur:
 		var b := read(model + ".beard")
 		if not b.is_empty() and b.fine.count:
-			var l := {"root": look.get("beard_root", look.root), "tip": look.get("beard_tip", look.tip), "spread": 0.0011, "frizz": 0.0004, "stray": 0.0, "gloss": 0.6, "kids": 2, "width": look.get("beard_width", 0.00020)}
+			var l := {"root": look.root, "tip": look.tip, "spread": 0.0011, "frizz": 0.0004, "stray": 0.0, "gloss": 0.6, "kids": 2, "width": look.beard_width}
 			_layer(b.fine, false, l, beards, 4)
 	stiff = look.get("stiff", 1.0)
 	detail(1.0)
@@ -130,7 +149,7 @@ func _layer(part: Dictionary, strips: bool, look: Dictionary, into: Array[Layer]
 	m.set_shader_parameter("knot", info.knot)
 	m.set_shader_parameter("root_color", look.root)
 	m.set_shader_parameter("tip_color", look.tip)
-	for k: String in ["gloss", "card", "bow", "slim", "rope"] if strips else ["gloss", "spread", "frizz", "stray", "width"]:
+	for k: String in ["gloss", "card", "bow", "slim"] if strips else ["gloss", "spread", "frizz", "stray", "width"]:
 		if look.has(k):
 			m.set_shader_parameter(k, look[k])
 	if strips:
@@ -165,14 +184,6 @@ func detail(k: float) -> void:
 			l.mat.set_shader_parameter("card", l.card * (WIDER if far else 1.0))
 
 
-## How many hairs and strips are drawn.
-func total() -> int:
-	var n := 0
-	for l in layers + beards:
-		n += l.node.multimesh.instance_count
-	return n
-
-
 # ------------------------------------------------------- runs on the render thread
 
 func _start() -> void:
@@ -202,6 +213,14 @@ func _start() -> void:
 	shown.texture_rd_rid = tex
 
 
+func _uniform(kind: RenderingDevice.UniformType, slot: int, id: RID) -> RDUniform:
+	var u := RDUniform.new()
+	u.uniform_type = kind
+	u.binding = slot
+	u.add_id(id)
+	return u
+
+
 func _go(bytes: PackedByteArray, count: int) -> void:
 	if not group.is_valid():
 		return
@@ -213,8 +232,21 @@ func _go(bytes: PackedByteArray, count: int) -> void:
 	rd.compute_list_end()
 
 
+static func _free_all(device: RenderingDevice, ids: Array) -> void:
+	for id: RID in ids:
+		if id.is_valid():
+			device.free_rid(id)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and rd:
+		shown.texture_rd_rid = RID()
+		RenderingServer.call_on_render_thread(_free_all.bind(rd, [group, params, tex] + bufs))
+
+
 # --------------------------------------------------------------------- each frame
 
+## `head` is the head bone relative to the figure. `caps` is three body capsules: [from, to, radius].
 func pose(dt: float, head: Transform3D, caps: Array, wind: Vector3, floor_y: float) -> void:
 	if not is_visible_in_tree():
 		fresh = true

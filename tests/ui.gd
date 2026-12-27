@@ -6,7 +6,6 @@ var main: Node
 var f := 0
 var step := 0
 var fails := 0
-var shots := []
 var keys: Array = []
 var stood := []                  # where the title screen's buttons were for the first character
 

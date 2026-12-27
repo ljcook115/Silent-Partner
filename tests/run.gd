@@ -899,7 +899,6 @@ func _rules() -> void:
 	for i: int in s.level.broken:
 		pane[s.level.bay_at[Vector2i(i % 40, i / 40)]] = true
 	check("window" in ev and pane.size() == 1 and s.level.broken.size() == s.level.bays[pane.keys()[0]].cells.size(), "a bullet smashes one whole outer window")
-	var pts: Array[Vector3] = []
 	var f := Figure.new("guard")
 	root.add_child(f)
 	f.position = Vector3(18.4, 0, 6)

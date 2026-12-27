@@ -26,7 +26,7 @@ const HOLD := {
 	"m4": {"reach": 0.33, "up": 0.10, "side": 0.09, "support": 0.25, "rake": 0.34, "tip": 0.48, "post": 0.180, "well": Vector3(0.07, -0.11, 0)},
 	"ak": {"reach": 0.32, "up": 0.10, "side": 0.09, "support": 0.27, "rake": 0.36, "tip": 0.47, "well": Vector3(0.13, -0.10, 0)},
 	"aug": {"reach": 0.35, "up": 0.09, "side": 0.10, "support": 0.20, "rake": 0.30, "tip": 0.43, "post": 0.196, "well": Vector3(-0.19, -0.11, 0)},
-	"heavy": {"reach": 0.30, "up": 0.10, "side": 0.10, "support": 0.33, "rake": 0.0, "tip": 0.62, "well": Vector3(0.05, 0.01, 0)},
+	"heavy": {"reach": 0.30, "up": 0.10, "side": 0.10, "support": 0.33, "rake": 0.0, "tip": 0.62, "well": Vector3(0.07, 0.01, 0)},
 	"sawn": {"reach": 0.40, "up": 0.09, "side": 0.06, "support": 0.20, "rake": 0.42, "tip": 0.34, "well": Vector3(0.05, 0.07, 0)},
 	"spas": {"reach": 0.35, "up": 0.09, "side": 0.10, "support": 0.27, "rake": 0.28, "tip": 0.56, "well": Vector3(0.06, 0.01, 0)},
 	"striker": {"reach": 0.36, "up": 0.09, "side": 0.10, "support": 0.24, "rake": 0.28, "tip": 0.43, "post": 0.232, "well": Vector3(0.09, -0.02, 0)},
@@ -78,8 +78,8 @@ class Spring:
 
 var kind := "player"
 var model := ""
-var hair: Hair
-var scalp: MeshInstance3D                # the solid layer under a haircut that comes separately
+var hair: StripHair
+var scalp: MeshInstance3D                # the tinted skin under a haircut
 var l_upper := 0.27
 var l_fore := 0.27
 var l_thigh := 0.445
@@ -127,7 +127,6 @@ var lean := Spring.new(70.0, 13.0)
 var jolt := Spring.new(150.0, 14.0)      # flinches and recoil through the torso
 var gun_lag := Spring.new(320.0, 26.0)
 var kick := Spring.new(420.0, 24.0)
-var head_yaw := 0.0
 
 # Set by the game each frame
 var crouch := false
@@ -210,7 +209,7 @@ func _init(k := "player", seed_value := 0) -> void:
 		extra.custom_aabb = body.custom_aabb
 	_hands()
 	has_tie = Wardrobe.LOOKS[model].get("tie", false)
-	_barber(d)
+	_barber()
 	if PartnerBody.has(model):
 		PartnerBody.dress(self)
 	l_upper = joints[R_ARM].distance_to(joints[R_FORE])
@@ -231,7 +230,7 @@ func _init(k := "player", seed_value := 0) -> void:
 		mask = Models.gun(Wardrobe.mask().key, "mask_", Wardrobe.hide())
 		mask.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		add_child(mask)
-		if hair is StripHair:
+		if hair.fur:
 			PartnerBody.under_fur(self)
 	phase = fposmod(seed_value * 0.37, 1.0)
 
@@ -297,18 +296,11 @@ func stow(w: String) -> void:
 		add_child(stowed)
 
 
-## Puts the chosen haircut on. Styles come with their own base layer, which moves with the head like the skin does.
-func _barber(d: Dictionary) -> void:
-	var l := Wardrobe.haircut(model)
-	var under := []
-	if Haircuts.styled(model):
-		hair = Haircuts.hair(model)
-		under = Haircuts.scalp(model, hair)
-	else:
-		hair = Hair.new(model, l)
-		if l.get("style", "") != "":
-			under = [Models.fetch("%s@%s" % [model, l.style]).mesh, Wardrobe.cap(l)]
+## Puts the haircut on, over a tinted scalp that moves with the head like the skin does.
+func _barber() -> void:
+	hair = Haircuts.hair(model)
 	add_child(hair)
+	var under := Haircuts.scalp(model, hair)
 	if under.is_empty():
 		return
 	scalp = MeshInstance3D.new()

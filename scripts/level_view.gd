@@ -15,7 +15,6 @@ var pieces := {}                  # "prop|room" -> Array of [Transform3D, colour
 var room := 0                     # the room being furnished
 var led: StandardMaterial3D
 var pad_mat: StandardMaterial3D
-var screen_mat: StandardMaterial3D
 var led_color := Color("2f8f9d")
 var lamps: Array[Dictionary] = []  # {light, energy, range, color} as built, for lighting.gd to scale
 var glow := 1.0                   # light strip brightness
@@ -79,20 +78,6 @@ func _box(key: String, at: Vector3, size: Vector3, ry := 0.0) -> void:
 	batches[key].append(Transform3D(Basis(Vector3.UP, ry) * Basis.from_scale(size), at))
 
 
-func _ball(key: String, at: Vector3, size: Vector3) -> void:
-	key = "o" + key
-	if not batches.has(key):
-		batches[key] = []
-	batches[key].append(Transform3D(Basis.from_scale(size), at))
-
-
-func _cyl(key: String, at: Vector3, r: float, h: float) -> void:
-	key = "c" + key
-	if not batches.has(key):
-		batches[key] = []
-	batches[key].append(Transform3D(Basis.from_scale(Vector3(r * 2, h, r * 2)), at))
-
-
 ## Place a piece of Blender furniture, facing +X before it is turned by `ry`. `colour` fills its "any" finish.
 func _prop(name: String, at: Vector3, ry := 0.0, colour := "", size := Vector3.ONE) -> void:
 	var key := "%s|%d" % [name, room]
@@ -102,23 +87,11 @@ func _prop(name: String, at: Vector3, ry := 0.0, colour := "", size := Vector3.O
 
 
 func _flush() -> void:
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.5
-	cyl.bottom_radius = 0.5
-	cyl.height = 1.0
-	cyl.radial_segments = 24
-	var ball := SphereMesh.new()
-	ball.radial_segments = 10
-	ball.rings = 5
+	var box := BoxMesh.new()
 	for key: String in batches:
-		var name_key := key
-		var mesh: Mesh = BoxMesh.new()
-		if not MATS.has(key) and not key in ["led", "hollow"] and not skins.has(key):
-			mesh = cyl if key[0] == "c" else ball
-			name_key = key.substr(1)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
+		mm.mesh = box
 		mm.instance_count = batches[key].size() + (LED_SPARE if key == "led" else 0)
 		mm.visible_instance_count = batches[key].size()
 		for i in batches[key].size():
@@ -126,17 +99,17 @@ func _flush() -> void:
 		sets[key] = mm
 		var n := MultiMeshInstance3D.new()
 		n.multimesh = mm
-		if name_key == "hollow":
+		if key == "hollow":
 			n.material_override = wreck.inside
-		elif name_key == "led":
+		elif key == "led":
 			n.material_override = led
 			n.custom_aabb = AABB(Vector3.ZERO, Vector3(level.W * Level.CELL, 1.0, level.H * Level.CELL))
 			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		elif skins.has(name_key):
-			n.material_override = skins[name_key]
+		elif skins.has(key):
+			n.material_override = skins[key]
 			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # the wall behind it already does
 		else:
-			var m: Array = MATS[name_key]
+			var m: Array = MATS[key]
 			n.material_override = Models.plain(m[0], m[1], m[2], m[3]) if m[4] < 0 else Models.surface(m[4], m[0], m[1], m[2])
 		add_child(n)
 	batches.clear()

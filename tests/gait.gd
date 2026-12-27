@@ -26,7 +26,6 @@ func _go(who: Array, speed: float, low: bool, ready: float, way: Callable, face:
 	f.want_ads = 1.0 if ready > 0.9 else 0.0
 	var vel := Vector2.ZERO
 	var out := {"step": 0.0, "far": 0.0, "slide": 0.0, "steps": 0, "gone": 0.0, "straight": 0.0}
-	var down := [Vector3.INF, Vector3.INF]
 	var t := 0.0
 	while t < seconds:
 		t += DT

@@ -44,6 +44,7 @@ func _process(dt: float) -> bool:
 		main.floor_no = 3
 		main.run_seed = 4242
 		main._start_floor()
+		main.hud.visible = false       # the floor's title card would pass over the head and look like a flash
 		# The brightest glow and bounced light in the lighting window, where a bad pixel shows most.
 		main.lighting.use("Neon")
 		for g in main.sim.guards:

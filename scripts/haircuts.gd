@@ -7,23 +7,16 @@ extends RefCounted
 ## picture it wears. kids: how many fine hairs are drawn round each one that was grown, spread and frizz: how loosely.
 ## width: of a fine hair. stiff: how closely long hair keeps its style as it swings.
 const CUTS := {
-	"long": {"card": 0.021, "kids": 2, "width": 0.00016, "spread": 0.0021, "frizz": 0.0009},
 	"slick": {"card": 0.014, "slim": 0.30, "kids": 2, "width": 0.00016, "spread": 0.0014, "frizz": 0.0003, "stray": 0.01, "gloss": 1.5},
-	"curtain": {"card": 0.018, "kids": 2, "width": 0.00017, "spread": 0.0020, "frizz": 0.0008, "stiff": 1.3},
 	"knot": {"card": 0.013, "slim": 0.25, "bow": 0.20, "kids": 2, "width": 0.00016, "spread": 0.0015, "frizz": 0.0005},
 	"pony": {"card": 0.015, "slim": 0.25, "bow": 0.20, "kids": 2, "width": 0.00016, "spread": 0.0016, "frizz": 0.0006, "stiff": 0.8},
 	"side": {"card": 0.016, "kids": 2, "width": 0.00017, "spread": 0.0018, "frizz": 0.0006},
-	"quiff": {"card": 0.015, "kids": 2, "width": 0.00020, "spread": 0.0019, "frizz": 0.0008, "gloss": 0.8},
 	"tousle": {"card": 0.015, "kids": 2, "width": 0.00019, "spread": 0.0020, "frizz": 0.0010, "gloss": 0.8},
 	"mohawk": {"card": 0.015, "kids": 2, "width": 0.00020, "spread": 0.0019, "frizz": 0.0008, "gloss": 0.8},
-	"mullet": {"card": 0.015, "kids": 2, "width": 0.00019, "spread": 0.0020, "frizz": 0.0009, "gloss": 0.8, "stiff": 1.4},
-	"buzz": {"kids": 2, "width": 0.00020, "spread": 0.0014, "frizz": 0.0002, "stray": 0.0, "gloss": 0.6},
 	"crop": {"card": 0.011, "kids": 2, "width": 0.00019, "spread": 0.0016, "frizz": 0.0006, "gloss": 0.8},
 	"pomp": {"card": 0.018, "kids": 2, "width": 0.00018, "spread": 0.0019, "frizz": 0.0007},
 	"coil": {"paint": "curl", "card": 0.012, "slim": 0.10, "kids": 2, "width": 0.00024, "spread": 0.0012, "frizz": 0.0005, "gloss": 0.35},
-	"afro": {"paint": "curl", "card": 0.017, "slim": 0.0, "kids": 3, "width": 0.00022, "spread": 0.0022, "frizz": 0.0014, "gloss": 0.35},
 	"fade": {"paint": "curl", "card": 0.011, "slim": 0.10, "kids": 2, "width": 0.00024, "spread": 0.0012, "frizz": 0.0005, "gloss": 0.35},
-	"locs": {"paint": "rope", "rope": true, "card": 0.0092, "slim": 0.28, "kids": 1, "width": 0.00022, "spread": 0.0004, "frizz": 0.0006, "gloss": 0.35, "stiff": 1.2},
 	"fur": {"fur": true, "kids": 2, "width": 0.00046, "spread": 0.0019, "frizz": 0.0005, "stray": 0.01, "gloss": 0.7},
 }
 const WORN := {"guard_a": "crop", "guard_b": "coil", "guard_c": "side", "guard_d": "pony", "guard_e": "tousle", "elite_a": "slick", "elite_b": "slick", "target_a": "pomp", "target_b": "side"}
@@ -42,7 +35,9 @@ static func cut(model: String) -> String:
 	return Wardrobe.CUT.get(model, WORN.get(model, "none"))
 
 
-static func hair(model: String) -> Hair:
+static func hair(model: String) -> StripHair:
+	if not styled(model):
+		return StripHair.new("", {})
 	var l: Dictionary = CUTS[cut(model)].duplicate()
 	l.style = cut(model)
 	var born: Dictionary = Wardrobe.LOOKS[model].hair
@@ -61,23 +56,13 @@ static func hair(model: String) -> Hair:
 	return StripHair.new(model, l)
 
 
-## The tinted scalp under a haircut: a mesh and its material. Nothing under the bull's mask.
+## The tinted scalp under a haircut: a mesh and its material. Nothing under a mask or a helmet.
 static func scalp(model: String, h: StripHair) -> Array:
-	if h.fur:
+	if h.fur or h.info.is_empty():
 		return []
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/hair_scalp.gdshader")
 	for k: String in ["root_color", "tip_color"]:
 		m.set_shader_parameter(k, h.layers[0].mat.get_shader_parameter(k))
-	m.set_shader_parameter("full", 0.0 if cut(model) in ["buzz", "mohawk", "fade", "crop", "quiff", "locs"] else 1.0)
+	m.set_shader_parameter("full", 0.0 if cut(model) in ["mohawk", "fade", "crop"] else 1.0)
 	return [Models.fetch("hair/%s@%s" % [model, cut(model)]).mesh, m]
-
-
-## For a surface that shouldn't be drawn.
-static func nothing() -> ShaderMaterial:
-	if not Models.mat_cache.has("nothing"):
-		var m := ShaderMaterial.new()
-		m.shader = Shader.new()
-		m.shader.code = "shader_type spatial;\nvoid vertex() { VERTEX = vec3(0.0); }"
-		Models.mat_cache.nothing = m
-	return Models.mat_cache.nothing

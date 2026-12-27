@@ -39,7 +39,6 @@ public class Person {
     public double Cauc = 1, Afr = 0, Asian = 0; public Dictionary<string, double> Face = new Dictionary<string, double>();
     public List<string[]> Wear = new List<string[]>(); // clothes name, then "component:slot" picks
     public string Brow = "eyebrow001"; public string Extra = ""; public double Slim = .14; public string Style = "crop"; public string Beard = ""; public bool Fine; // smoother mesh, for people seen up close
-    public string[] Styles; // hairstyles to choose from: written to their own files, the first is the usual one
 }
 
 public static partial class Human {
@@ -224,7 +223,7 @@ public static partial class Human {
             for (int k = 1; k + 1 < f.Length; k++) { b.T.Add(id[0]); b.T.Add(id[k + 1]); b.T.Add(id[k]); } } return b;
     }
 
-    static void Build(Person k, string dir) { Rest r; V[] m, bp, bn; double[][] bw; List<Bit> bits = Make(k, out r, out m, out bp, out bn, out bw); Groom(k, r, m, bp, bn, bw, bits, dir); Save(Path.Combine(dir, k.Name + ".bin"), bits, r, k); }
+    static void Build(Person k, string dir) { Rest r; V[] m, bp, bn; double[][] bw; List<Bit> bits = Make(k, out r, out m, out bp, out bn, out bw); Groom(k, r, m, bp, bn, bw, bits); Save(Path.Combine(dir, k.Name + ".bin"), bits, r, k); }
     // The body, dressed and posed: one surface for each material, skin first.
     static List<Bit> Make(Person k, out Rest r, out V[] m, out V[] bp, out V[] bn, out double[][] bw) {
         Load(); m = Shape(k); List<V[]> fits = new List<V[]>(); List<Cloth> cs = new List<Cloth>(); HashSet<int> hide = new HashSet<int>();

@@ -2,8 +2,8 @@ class_name Models
 extends RefCounted
 ## Loads the people built by tools/Human.cs and the guns from tools/Sculpt.cs.
 
+# What each surface of a person is, as numbered in their file and in Wardrobe.LOOKS.
 const SKIN := 0
-const HAIR := 1                   # the solid layer under the strands
 const SHIRT := 2
 const TIE := 3
 const JACKET := 4
@@ -53,7 +53,8 @@ const COAT := {
 static var cache := {}
 static var mat_cache := {}
 
-## {mesh: ArrayMesh, slots: PackedInt32Array, means: PackedFloat32Array, joints: PackedVector3Array}
+## {mesh: ArrayMesh, slots: PackedInt32Array, means: PackedFloat32Array, joints: PackedVector3Array}, and for the
+## partners where their mouth and eyes are.
 static func fetch(name: String) -> Dictionary:
 	if cache.has(name):
 		return cache[name]
@@ -91,11 +92,10 @@ static func fetch(name: String) -> Dictionary:
 		arr[Mesh.ARRAY_INDEX] = f.get_buffer(ic * 4).to_int32_array()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	cache[name] = {"mesh": mesh, "slots": slots, "means": means, "joints": joints}
-	if person:
-		var h := Hair.fetch(name)
-		if h.has("mouth"):
-			cache[name].mouth = h.mouth
-			cache[name].eye = h.eye
+	if PartnerBody.has(name):
+		f = FileAccess.open("res://models/%s.face" % name, FileAccess.READ)
+		cache[name].mouth = Vector3(f.get_float(), f.get_float(), f.get_float())
+		cache[name].eye = Vector3(f.get_float(), f.get_float(), f.get_float())
 	return cache[name]
 
 
@@ -114,19 +114,6 @@ static func plain(c: Color, rough := 0.7, metal := 0.0, glow := 0.0) -> Standard
 	return mat_cache[key]
 
 
-static func cloth(c: Color, stripe := 0.0, rough := 0.78, sheen := 0.35) -> ShaderMaterial:
-	var key := "cloth %s %s %s" % [c.to_html(), stripe, rough]
-	if not mat_cache.has(key):
-		var m := ShaderMaterial.new()
-		m.shader = load("res://shaders/cloth.gdshader")
-		m.set_shader_parameter("color", c)
-		m.set_shader_parameter("stripe", stripe)
-		m.set_shader_parameter("rough", rough)
-		m.set_shader_parameter("sheen", sheen)
-		mat_cache[key] = m
-	return mat_cache[key]
-
-
 ## Procedural building material. See shaders/surface.gdshader for the modes.
 static func surface(mode: int, c: Color, rough := 0.6, metal := 0.0, local := false) -> ShaderMaterial:
 	var key := "surface %d %s %s %s %s" % [mode, c.to_html(), rough, metal, local]
@@ -138,19 +125,6 @@ static func surface(mode: int, c: Color, rough := 0.6, metal := 0.0, local := fa
 		m.set_shader_parameter("rough", rough)
 		m.set_shader_parameter("metal", metal)
 		m.set_shader_parameter("local", local)
-		mat_cache[key] = m
-	return mat_cache[key]
-
-
-static func skin(c: Color, hair: Color, stubble := 0.35, eye := false) -> ShaderMaterial:
-	var key := "skin %s %s %s %s" % [c.to_html(), hair.to_html(), stubble, eye]
-	if not mat_cache.has(key):
-		var m := ShaderMaterial.new()
-		m.shader = load("res://shaders/skin.gdshader")
-		m.set_shader_parameter("color", c)
-		m.set_shader_parameter("hair", hair)
-		m.set_shader_parameter("stubble", stubble)
-		m.set_shader_parameter("eye", eye)
 		mat_cache[key] = m
 	return mat_cache[key]
 

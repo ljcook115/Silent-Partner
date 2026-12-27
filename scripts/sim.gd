@@ -608,7 +608,6 @@ func _update_player(dt: float, quick: float, inp: Dictionary) -> void:
 			var n := mini(p.mag_size - p.mag, p.reserve)
 			p.mag += n
 			p.reserve -= n
-			events.append({"t": "reloaded"})
 	if p.lock > 0.0:
 		p.lock -= dt
 		p.vel = Vector2.ZERO
@@ -734,7 +733,6 @@ func _update_player(dt: float, quick: float, inp: Dictionary) -> void:
 		if inp.use_held:
 			intel += dt / 2.5
 			if intel >= 1.0:
-				events.append({"t": "intel"})
 				events.append({"t": "objective"})
 		else:
 			intel = maxf(0.0, intel - dt)

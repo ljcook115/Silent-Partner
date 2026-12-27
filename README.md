@@ -68,10 +68,9 @@ Kicks and punches work too, slowly, and you can dive through a wall that is alre
 | `scripts/strip_hair.gd` | Hair: painted strips with fine hairs over them. `shaders/hair_strip.gdshader` and `hair_fine.gdshader` draw it, and `hair_leads.glsl` swings long cuts on the graphics card |
 | `scripts/haircuts.gd` | Who wears which haircut and how each is drawn |
 | `scripts/partner_body.gd` | Skin, eyes and fabric for the four partners. `shaders/partner_skin.gdshader`, `partner_cloth.gdshader` and `partner_eye.gdshader` draw them |
-| `scripts/hair.gd` | The base every kind of hair shares |
 | `scripts/story.gd` | Every line anybody says: the lift phone calls, the targets on each floor, and what guards shout |
 | `scripts/hud.gd`, `overlay.gd`, `radar.gd` | What the menus and readouts have to say, the crosshair, prompts and speech, and the radar |
-| `scripts/look.gd`, `look_neon.gd` | How all of that is drawn. The interface is called After Hours. `look_paper.gd` and `look_clean.gd` are two earlier ones the game no longer uses |
+| `scripts/look.gd`, `look_neon.gd` | How all of that is drawn. The interface is called After Hours |
 | `scripts/icons.gd` | Pictures of weapons and upgrades |
 | `scripts/lighting.gd`, `light_panel.gd` | Every lighting setting with its range and default, and the F1 window that adjusts them |
 | `scripts/sound.gd` | Which music plays where, the layered mix that follows the tension, silenced shots, positional effects |
@@ -85,7 +84,7 @@ Kicks and punches work too, slowly, and you can dive through a wall that is alre
 | `tools/Cast.cs` | Who is in the game: body, face, clothes, hairstyle. Start here to change a character |
 | `tools/Human.cs` | Shapes the body, fits the clothes, poses it for the game |
 | `tools/Strips.cs`, `strips.py`, `fur.py` | Cuts everyone's hair, paints the strips it is made of, and grows the bull's coat |
-| `tools/Groom.cs` | Grows the older hair, and the tools both kinds share |
+| `tools/Groom.cs` | Grows beards and eyebrows, and holds the tools haircuts share with them |
 | `tools/Tailor.cs` | Long tie, armoured coat, ballistic vest |
 | `tools/Partners.cs`, `drape.py`, `drape_join.py` | The four partners' bodies, and the cloth simulation that gives their clothes real folds |
 | `tools/grain.py` | Paints the grain of leather, wool and skin |
@@ -112,6 +111,10 @@ The `.blend` files are for looking at. Changes made in them are not read back in
 `tools/make_audio.ps1` rebuilds music and effects. Add `-fx` or `-music` for one of them, `-guns` for just the guards' guns, `-building` for walls and lifts, or `-only hostile` for one track. The music is the album in [album/](album/README.md): its songs are cut into the six layers the game fades by `album/Loops.cs`. Effects, and the loudness and equaliser settings of every layer, are in `tools/Synth.cs`. `tools/check_audio.ps1` measures every sound and the music in each state.
 
 `tools/make_trailer.ps1` films the gameplay trailer: the game acts out each shot in `tools/trailer.gd`, and [ffmpeg](https://ffmpeg.org/) cuts them to the music. Add `-shots guns,bat` to film only those again. The result goes in `build/`.
+
+## Building the game to share
+
+`godot --path . --export-release Windows` makes `build/Silent Partner/Silent Partner.exe`: one file, about 400 MB, that runs on any 64-bit Windows PC without Godot. It needs Godot 4.8's Windows export templates (Editor > Manage Export Templates). Its settings are in `export_presets.cfg`. A model file with a new extension has to be added to `include_filter` there.
 
 ## Tests
 

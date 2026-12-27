@@ -1,5 +1,5 @@
-"""Paints the strips that haircuts are made of (tools/Strips.cs): straight locks, springy curls, and the felted rope of a
-loc. Each picture holds eight, root at the top, from dense to a few stray hairs.
+"""Paints the strips that haircuts are made of (tools/Strips.cs): straight locks and springy curls. Each
+picture holds eight, root at the top, from dense to a few stray hairs.
 Red: a random value per hair. Green: how near the front of the lock it lies. Blue: which way it leans. Alpha: coverage.
 Run with Blender's Python: python strips.py <folder>"""
 import os, sys, zlib, struct
@@ -63,24 +63,6 @@ def curl(c):
     return cell.done()
 
 
-def rope(c):
-    rng = np.random.default_rng(700 + c); cell = Cell(); body = 760
-    edge = lambda k: .5 + (.5 - .07 - .012 * np.sin(t * 40 + c * 2 + k) - .010 * np.sin(t * 97 + k * 3)) * np.where(k > 0, 1, -1)
-    for i in range(body + 60):
-        stray = i >= body; slope = rng.uniform(.12, .34) * (1 if rng.random() < .85 else -1); start = rng.uniform(-.1, 1); long_ = rng.uniform(.03, .09) if not stray else rng.uniform(.010, .030)
-        s = (t - start) / long_; x = rng.uniform(.0, 1.0) + slope * (s - .5) * 2
-        if stray: x = .5 + rng.choice([-1, 1]) * (.40 + .08 * np.sin(np.clip(s, 0, 1) * 3.14))
-        inside = (s > 0) & (s < 1) & (x > (.02 if stray else .08)) & (x < (.98 if stray else .92))
-        half = np.where(inside, (rng.uniform(.8, 1.5) if stray else rng.uniform(1.2, 2.8)) * np.sin(np.clip(s, 0, 1) * 3.14) ** .4, -.6)
-        d = np.abs(xs[None, :] - x[:, None] * cw); a = np.clip(half[:, None] + .5 - d, 0, 1); ident = rng.random(); z = rng.uniform(.30, 1)
-        for k, v in ((0, ident), (1, z), (2, np.clip(.5 + slope * 1.2, 0, 1))): cell.col[..., k] += (v - cell.col[..., k]) * a
-        cell.col[..., 3] = a + cell.col[..., 3] * (1 - a)
-    # Solid underneath, so no light shows through.
-    lo, hi = edge(0) * cw, edge(1) * cw; solid = np.clip(np.minimum(xs[None, :] - lo[:, None], hi[:, None] - xs[None, :]) + .5, 0, 1) * np.clip((1 - t) * 60, 0, 1)[:, None]; a = cell.col[..., 3:4]
-    cell.col[..., :3] = cell.col[..., :3] * a + np.array([.35, .22, .5]) * (1 - a); cell.col[..., 3] = np.maximum(cell.col[..., 3], solid)
-    return cell.done()
-
-
 def paint(job): return globals()[job[0]](job[1])
 
 
@@ -91,7 +73,7 @@ def save(path, cells):
 
 
 if __name__ == "__main__":
-    kinds = ("straight", "curl", "rope")
+    kinds = ("straight", "curl")
     with Pool(6) as pool:
         out = pool.map(paint, [(k, c) for k in kinds for c in range(CELLS)], 1)
     for i, k in enumerate(kinds):
