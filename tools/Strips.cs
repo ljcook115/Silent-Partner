@@ -1,6 +1,7 @@
 // Grows every haircut as strips: ribbons painted with a lock of hair each (see strips.py) give it its body, fine hairs
 // lie over them, and a few lead hairs carry the movement. Written as models/hair/<name>@<cut>.strips with the tinted
-// scalp beside it, and models/hair/<name>.beard for beard and brows. The older haircuts, hair by hair, are in Groom.cs.
+// scalp beside it, and models/hair/<name>.beard for beard and brows. Beards themselves are in Groom.cs, as are the older
+// haircuts, hair by hair.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -35,7 +36,6 @@ public static partial class Human {
         return c;
     }
 
-    static double Wob(V p, double f, double s) { return (Math.Sin(p.x * f + s) + Math.Sin(p.y * f * 1.3 + s * 2.1 + p.z * f * .7) + Math.Sin(p.z * f * 1.1 + s * 3.7 - p.x * f * .5)) / 3; }
     static double Long(Strand s) { double l = 0; for (int i = 1; i < s.P.Length; i++) l += (s.P[i] - s.P[i - 1]).Len(); return l; }
 
     public static void Strips(string src, string dir, string who, string only) {
@@ -55,9 +55,11 @@ public static partial class Human {
             using (BinaryWriter w = new BinaryWriter(File.Create(file + ".strips"))) { Front(w, h, knot); w.Write(c.Nodes); foreach (List<Strand> a in new List<Strand>[] { fine, strips, lead }) Lay(w, a, h.Joint); if (lead.Count > 0) { Follow(w, fine, lead); Follow(w, strips, lead); } }
             Console.WriteLine("  " + who + "@" + cut + ": " + fine.Count + " hairs, " + strips.Count + " strips, " + lead.Count + " leads");
         }
-        if (only != "" && !only.Split(',').Contains("beard")) return; List<Strand> brows = new List<Strand>(), beard = Whiskers(k, h, seed); Brows(bits, h, brows, new Random(seed + 5)); Random mix = new Random(3);
+        if (only != "" && !only.Split(',').Contains("beard")) return; List<Strand> brows = new List<Strand>(); Brows(bits, h, brows, new Random(seed + 5)); Random mix = new Random(3);
+        string home = Path.GetFullPath(Path.Combine(src, "..", "..", "models")), body = who + ".bin"; Drawn(k, h, Path.Combine(home, body), Path.Combine(Path.GetFullPath(dir).TrimEnd('\\') == Path.Combine(home, "hair") ? home : dir, body));
+        List<Strand> beard = Beard(k, h, seed); if (beard.Count > 0) Gather(beard, 9, .24, 0, new Random(seed + 9), .0030, .0160); beard = Trim(beard, h);
         // Eyebrows come first, so they are drawn in full however many hairs are left out.
-        beard = brows.Concat(beard.OrderBy(delegate (Strand s) { return mix.Next(); }).Take(k.Beard == "full" ? 8300 : 3000)).ToList(); if (beard.Count > 0) Shade(beard, h);
+        beard = brows.Concat(beard.OrderBy(delegate (Strand s) { return mix.Next(); })).ToList(); if (beard.Count > 0) Shade(beard, h);
         using (BinaryWriter w = new BinaryWriter(File.Create(Path.Combine(dir, who + ".beard")))) { Front(w, h, new double[4]); w.Write(4); Lay(w, beard, h.Joint); w.Write(0); w.Write(0); } Console.WriteLine("  " + who + " beard and brows: " + beard.Count);
     }
     static void Front(BinaryWriter w, Head h, double[] knot) { foreach (V v in new V[] { h.C - h.Joint, h.Rad, h.Mouth, h.Eye }) { w.Write((float)v.x); w.Write((float)v.y); w.Write((float)v.z); } foreach (double d in knot) w.Write((float)d); }
@@ -218,17 +220,14 @@ public static partial class Human {
             a[i].Seed = a[i].Seed * .6 + (best % 97) / 97.0 * .4; });
     }
 
-    // Beards with soft edges: short and sparse where they start, full along the jaw.
-    static List<Strand> Whiskers(Person k, Head h, int seed) {
-        Random rnd = new Random(seed); List<Strand> a = Beard(k, h, seed); Func<V, V, double, double> was = beardArea; V mo = h.Mouth; if (k.Beard == "") { beardArea = delegate (V p, V n, double m) { return 0; }; return a; }
-        beardArea = delegate (V p, V n, double m) {
-            double az = Math.Abs(p.z), y = p.y - mo.y; if (k.Beard == "goatee") return was(p, n, m); if (p.x < h.C.x - .016 || y < -.10) return 0; if (Math.Pow(az / .028, 2) + Math.Pow((y - .001) / .0105, 2) < 1) return 0;
-            double back = Cl((mo.x - .018 - p.x) / .085, 0, 1), line = -.004 + .062 * Math.Pow(back, 1.7) + .0035 * Wob(p, 160, 4) + .002 * Wob(p, 420, 6), cheek = Smooth(line + .010, line - .014, y) * Smooth(.020, .032, az);
-            double chin = Smooth(.036, .022, az) * Smooth(-.008, -.018, y), lip = Smooth(.038, .024, az) * Smooth(.0065, .012, y) * Smooth(.027, .017, y), patch = Smooth(.011, .005, az) * Smooth(-.007, -.011, y);
-            return Math.Max(Math.Max(cheek, chin), Math.Max(lip * .9, patch)) * Smooth(-.092, -.052, y - .25 * Math.Max(0, .03 - az)); };
-        if (k.Beard == "stubble") return a;
-        if (k.Beard == "full") { a.Clear(); foreach (Root3 q in Scatter(h, 25000, rnd, beardArea)) { double az = Math.Abs(q.P.z), y = q.P.y - mo.y, sd = q.P.z >= 0 ? 1 : -1, low = Smooth(-.012, -.045, y) * Smooth(.05, .02, az), len = Mix(.0060, .0170, low) * Mix(.55, 1.15, rnd.NextDouble()) * Mix(.35, 1, q.W); V j = new V(rnd.NextDouble() - .5, rnd.NextDouble() - .5, rnd.NextDouble() - .5); V d = (y > .006 && az < .036 ? q.N * .32 + new V(0, -.75, sd * .85 * Smooth(0, .01, az)) : q.N * .34 + new V(-.10, -1, 0)) + j * .45; a.Add(new Strand { Seed = rnd.NextDouble(), P = Grow(h, q.P, d, len, 4, .0003, 40, delegate (V p, double t) { return d + new V(0, -.25, 0) + j * (t * .7); }) }); } return a; }
-        List<Strand> o = new List<Strand>(); foreach (Strand s in a) { double d = beardArea(s.P[0], new V(0, 1, 0), 1), keep = Smooth(.02, k.Name == "player_red" ? .62 : .34, d); if (rnd.NextDouble() > .25 + .75 * keep) continue; double len = Mix(.28, .9, keep); for (int i = 1; i < s.P.Length; i++) s.P[i] = s.P[0] + (s.P[i] - s.P[0]) * len; o.Add(s); }
-        Gather(o, 7, .5, 0, rnd); return o;
+    // The skin as the game draws it, which is rounder than the body it was made from, and for the partners a little leaner. Whiskers are
+    // rooted in this, and the shade under them is painted on it here, so both always follow the same line.
+    static void Drawn(Person k, Head h, string body, string to) {
+        byte[] a = File.ReadAllBytes(body); int o = 12; V move = h.Joint - new V(BitConverter.ToSingle(a, o + 48), BitConverter.ToSingle(a, o + 52), BitConverter.ToSingle(a, o + 56)); o += BONES * 12;
+        if (BitConverter.ToInt32(a, o) != SKIN) throw new Exception(body + " does not start with its skin"); int n = BitConverter.ToInt32(a, o + 8), tn = BitConverter.ToInt32(a, o + 12); o += 16;
+        Func<int, V> v3 = delegate (int i) { return new V(BitConverter.ToSingle(a, i), BitConverter.ToSingle(a, i + 4), BitConverter.ToSingle(a, i + 8)); }; int no = o + n * 12, uv = no + n * 28, col = uv + n * 16, bone = col + n * 16, tri = bone + n * 32; V[] p = new V[n], nn = new V[n]; bool[] on = new bool[n]; bool fresh = false;
+        for (int i = 0; i < n; i++) { p[i] = v3(o + i * 12) + move; nn[i] = v3(no + i * 12); double w = 0; for (int q = 0; q < 4; q++) if (BitConverter.ToInt32(a, bone + i * 16 + q * 4) == 4) w += BitConverter.ToSingle(a, bone + n * 16 + i * 16 + q * 4); on[i] = w > .5; }
+        h.Tri.Clear(); h.Nor.Clear(); h.UV.Clear(); for (int i = 0; i < tn; i += 3) { int x = BitConverter.ToInt32(a, tri + i * 4), y = BitConverter.ToInt32(a, tri + i * 4 + 4), z = BitConverter.ToInt32(a, tri + i * 4 + 8); if (!on[x] || !on[y] || !on[z]) continue; h.Tri.Add(new V[] { p[x], p[y], p[z] }); h.Nor.Add(new V[] { nn[x], nn[y], nn[z] }); h.UV.Add(new double[6]); }
+        BeardLine(k, h); for (int i = 0; i < n; i++) { byte[] g = BitConverter.GetBytes(on[i] ? (float)beardArea(p[i], nn[i], 1) : 0f); for (int q = 0; q < 4; q++) { int at = col + i * 16 + 4 + q; fresh = fresh || a[at] != g[q]; a[at] = g[q]; } } if (fresh) File.WriteAllBytes(to, a);
     }
 }

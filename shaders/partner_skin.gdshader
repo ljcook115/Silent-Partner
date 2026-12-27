@@ -16,6 +16,23 @@ varying vec4 paint;
 varying vec3 way;
 void vertex() { paint = COLOR; way = NORMAL; }
 
+float hash(vec2 p) {
+	uvec2 v = uvec2(ivec2(floor(p * 256.0 + 0.5))) * 1664525u + 1013904223u;
+	v.x += v.y * 1664525u;
+	v.y += v.x * 1664525u;
+	v ^= v >> 16u;
+	v.x += v.y * 1664525u;
+	return float((v.x ^ (v.x >> 16u)) >> 8u) / 16777215.0;
+}
+// Shaved hairs: a dark speck somewhere in each cell of the skin's own texture, which lies evenly over the jaw.
+float speck(vec2 p) {
+	p += 0.35 * sin(p.yx * 0.73 + 1.7 * sin(p * 0.31));                        // so the cells don't line up in rows
+	vec2 i = floor(p);
+	float size = 0.10 + 0.32 * hash(i + 0.71);
+	return (1.0 - smoothstep(size * 0.4, size, length(fract(p) - 0.5 - 0.62 * (vec2(hash(i), hash(i + 0.37)) - 0.5)))) * smoothstep(0.10, 0.45, hash(i + 0.13));
+}
+// How plainly the specks show: not from afar, nor where the texture is stretched, as under the jaw, and they would grow into freckles.
+float plain(vec2 p, vec3 at) { float d = max(length(fwidth(p)), 0.0001); return smoothstep(1.5, 4.0, 1.0 / d) * smoothstep(0.0017, 0.0012, length(fwidth(at)) / d); }
 float spot(vec2 p, vec2 c, vec2 r) { vec2 d = (p - c) / r; return exp(-dot(d, d)); }
 
 void fragment() {
@@ -43,9 +60,11 @@ void fragment() {
 	float lips = spot(f, vec2(0.0, mouth.y - 0.018), vec2(0.020, 0.005)) * front;
 	c *= 1.0 - 0.30 * socket - 0.22 * crease - 0.25 * lips;
 	c = mix(c, c * vec3(1.0, 0.86, 0.84), socket * 0.5);
-	float grain = 0.45 + 0.75 * smoothstep(0.25, 0.75, g.b) * (0.6 + 0.8 * b.g);
-	float beard = clamp(shadow * pow(paint.g, 0.8) * grain, 0.0, 0.85);
-	c = mix(c, c * vec3(0.50, 0.50, 0.53) + hair * 0.22, beard);
+	vec2 cell = UV * 1000.0;
+	float dots = speck(cell), clear = plain(cell, VERTEX);
+	float grain = mix(0.90, 0.74 + 1.70 * dots, clear) * (0.88 + 0.24 * b.g);
+	float beard = clamp(shadow * pow(paint.g, 0.8) * grain, 0.0, 0.92);
+	c = mix(c, c * mix(vec3(0.42, 0.42, 0.45), vec3(0.20), dots * clear) + hair * 0.22, beard);
 	ALBEDO = c;
 	float oily = spot(f, vec2(0.0, eye.y - 0.015), vec2(0.020, 0.045)) + brow * 0.6 + spot(f, vec2(0.0, mouth.y - 0.042), vec2(0.016, 0.014)) * 0.6;
 	float wet = spot(f, vec2(0.0, mouth.y), vec2(0.026, 0.0085)) * front;

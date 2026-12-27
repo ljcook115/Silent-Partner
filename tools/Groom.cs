@@ -28,7 +28,7 @@ public static partial class Human {
     }
 
     class Root3 { public V P, N; public double U, W; }
-    class Head { public V C, Eye, Mouth, Joint, Rad; public double Top, Ear; public Field Skin; public List<V[]> Tri = new List<V[]>(), Nor = new List<V[]>(); public List<double[]> UV = new List<double[]>(); }
+    class Head { public V C, Eye, Mouth, Joint, Rad; public double Top, Ear; public Field Skin; public Near Lug; public List<V[]> Tri = new List<V[]>(), Nor = new List<V[]>(); public List<double[]> UV = new List<double[]>(); }
 
     static float[] scalp; const int SM = 256;
     static double Scalp(double u, double v) { // 1 where the skin texture is painted as shaved scalp
@@ -41,7 +41,7 @@ public static partial class Human {
         h.Eye = at("eye.R"); h.Mouth = (at("oris05") + at("oris01")) * .5; double x0 = 9, x1 = -9, z1 = -9; h.Top = 0; List<V> cp = new List<V>(), cn = new List<V>();
         for (int i = 0; i < 13380; i++) { if (bw[i][4] + bw[i][3] + bw[i][2] < .5 || bp[i].y < r.J[2].y + .08) continue; cp.Add(bp[i]); cn.Add(bn[i]); if (bw[i][4] < .9) continue; h.Top = Math.Max(h.Top, bp[i].y); if (bp[i].y > h.Eye.y + .035) { x0 = Math.Min(x0, bp[i].x); x1 = Math.Max(x1, bp[i].x); z1 = Math.Max(z1, bp[i].z); } }
         foreach (Bit b in bits) if (b.Mat == JACKET || b.Mat == SHIRT) for (int i = 0; i < b.P.Count; i += 2) if (b.P[i].y > r.J[2].y + .08 && b.P[i].y < h.Mouth.y - .02 && Math.Abs(b.P[i].z) < .24) { cp.Add(b.P[i]); cn.Add(b.N[i]); }
-        h.Rad = new V((x1 - x0) * .5, 0, z1); h.C = new V((x0 + x1) * .5, h.Top - (x1 - x0) * .52, 0); h.Rad.y = h.Top - h.C.y; h.Ear = h.Eye.y - .012;
+        h.Rad = new V((x1 - x0) * .5, 0, z1); h.C = new V((x0 + x1) * .5, h.Top - (x1 - x0) * .52, 0); h.Rad.y = h.Top - h.C.y; h.Ear = h.Eye.y - .012; h.Lug = Lugs(bp, bn);
         h.Skin = new Field(cp, cn, new V(h.C.x - .22, r.J[2].y + .06, -.24), new V(h.C.x + .22, h.Top + .12, .24));
         for (int f = 0; f < Body.F.Count; f++) { if (Body.G[f] != "body") continue; int[] v = Body.F[f]; bool ok = true; foreach (int q in v) ok = ok && bw[q][4] > .5; if (!ok) continue; for (int k = 1; k + 1 < v.Length; k++) { h.Tri.Add(new V[] { bp[v[0]], bp[v[k]], bp[v[k + 1]] }); h.Nor.Add(new V[] { bn[v[0]], bn[v[k]], bn[v[k + 1]] }); int[] t = Body.FT[f]; double[] a = Body.T[t[0]], b = Body.T[t[k]], c = Body.T[t[k + 1]]; h.UV.Add(new double[] { a[0], 1 - a[1], b[0], 1 - b[1], c[0], 1 - c[1] }); } }
         return h;
@@ -159,18 +159,81 @@ public static partial class Human {
     }
     static void Collide(List<Strand> a, Head h) { Parallel.For(0, a.Count, delegate (int i) { for (int j = 1; j < a[i].P.Length; j++) { double q = h.Skin.At(a[i].P[j]); if (q < .0012) a[i].P[j] = a[i].P[j] + h.Skin.Up(a[i].P[j]) * (.0012 - q); } }); }
 
-    static List<Strand> Beard(Person k, Head h, int seed) {
-        Random rnd = new Random(seed + 77); string b = k.Beard; V mo = h.Mouth; List<Strand> o = new List<Strand>(); if (b == "") return o;
-        Func<V, V, double, double> area = delegate (V p, V n, double m) {
-            double az = Math.Abs(p.z), y = p.y - mo.y, fx = p.x - (mo.x - .055); if (p.x < h.C.x - .012 || y < -.082 || Math.Abs(p.z) > h.Rad.z + .003) return 0; if (Math.Pow(az / .027, 2) + Math.Pow((y - .001) / .0095, 2) < 1) return 0; // lips
-            double chin = Smooth(.034, .024, az) * Smooth(-.006, -.014, y), lip = Smooth(.036, .026, az) * Smooth(.007, .011, y) * Smooth(.026, .018, y), patch = Smooth(.010, .005, az) * Smooth(-.006, -.010, y);
-            double line = .006 + 1.05 * Math.Max(0, az - .034) + .55 * Math.Max(0, .045 - fx); double jaw = Smooth(line, line - .013, y) * Smooth(.024, .034, az), side = p.x < mo.x - .055 && y < .055 + (h.Eye.y - mo.y) * .35 ? 1 : 0; double full = Math.Max(Math.Max(chin, lip), Math.Max(jaw, side * jaw)) * Smooth(-.078, -.05, y);
-            if (b == "goatee") return Math.Max(chin * .9, Math.Max(lip * .55, patch)) * Smooth(.05, .5, Math.Max(chin, Math.Max(lip, patch))); if (b == "stubble") return full * .8; return full * (chin + lip > .5 ? 1 : .85);
-        };
-        beardArea = area; int want = b == "stubble" ? 0 : b == "goatee" ? 5200 : 14500; if (want == 0) return o; List<Root3> roots = Scatter(h, want, rnd, area);
-        foreach (Root3 r in roots) { double az = Math.Abs(r.P.z), y = r.P.y - mo.y, sd = r.P.z >= 0 ? 1 : -1; double low = Smooth(-.012, -.045, y) * Smooth(.05, .02, az); double len = b == "stubble" ? .0022 : b == "goatee" ? Mix(.0035, .0075, low) : Mix(.0090, .0230, low); len *= Mix(.6, 1.15, rnd.NextDouble()); V j = new V(rnd.NextDouble() - .5, rnd.NextDouble() - .5, rnd.NextDouble() - .5);
-            V d = y > .006 && az < .036 ? r.N * .40 + new V(0, -.75, sd * .75 * Smooth(0, .01, az)) : r.N * .42 + new V(-.05, -1, 0); d = d + j * .55; Strand s = new Strand(); s.Seed = rnd.NextDouble(); V bend = d; s.P = Grow(h, r.P, d, len, 4, .0004, 40, delegate (V a, double t) { return bend + new V(0, -.2, 0) + j * t * .9; }); o.Add(s); }
+    static double Wob(V p, double f, double s) { return (Math.Sin(p.x * f + s) + Math.Sin(p.y * f * 1.3 + s * 2.1 + p.z * f * .7) + Math.Sin(p.z * f * 1.1 + s * 3.7 - p.x * f * .5)) / 3; }
+
+    // Finds the nearest place on a surface, given as points strewn closely over it.
+    class Near {
+        const double C = .004; Dictionary<long, List<int>> grid = new Dictionary<long, List<int>>(); public List<V> P = new List<V>(), N = new List<V>();
+        static long Key(int x, int y, int z) { return ((x + 4096L) << 40) + ((y + 4096L) << 20) + z + 4096L; }
+        public void Add(V[] t, V[] n) {
+            int m = Math.Max(1, Math.Min(12, (int)Math.Ceiling(Math.Max((t[1] - t[0]).Len(), Math.Max((t[2] - t[1]).Len(), (t[0] - t[2]).Len())) / .0009)));
+            for (int i = 0; i <= m; i++) for (int j = 0; i + j <= m; j++) { double a = i / (double)m, b = j / (double)m; V p = t[0] * (1 - a - b) + t[1] * a + t[2] * b; long k = Key((int)Math.Floor(p.x / C), (int)Math.Floor(p.y / C), (int)Math.Floor(p.z / C)); List<int> l; if (!grid.TryGetValue(k, out l)) grid[k] = l = new List<int>(); l.Add(P.Count); P.Add(p); N.Add(Unit(n[0] * (1 - a - b) + n[1] * a + n[2] * b)); }
+        }
+        // How far away it is, or `reach` if there is nothing nearer. `at` is which point.
+        public double From(V p, double reach, out int at) {
+            at = -1; double best = reach * reach; int r = (int)Math.Ceiling(reach / C), x0 = (int)Math.Floor(p.x / C), y0 = (int)Math.Floor(p.y / C), z0 = (int)Math.Floor(p.z / C); List<int> l;
+            for (int x = x0 - r; x <= x0 + r; x++) for (int y = y0 - r; y <= y0 + r; y++) for (int z = z0 - r; z <= z0 + r; z++) if (grid.TryGetValue(Key(x, y, z), out l)) foreach (int i in l) { V e = P[i] - p; double d = e.Dot(e); if (d < best) { best = d; at = i; } }
+            return Math.Sqrt(best);
+        }
+    }
+
+    // The ears: what the body's own "move the ear" shape carries along whole, less the flat cheek in front of the tragus.
+    static Near Lugs(V[] bp, V[] bn) {
+        V[] far = new V[Body.P.Count]; foreach (string s in new string[] { "l", "r" }) AddTarget(far, "ears/" + s + "-ear-trans-up", 5); Near o = new Near();
+        for (int f = 0; f < Body.F.Count; f++) { if (Body.G[f] != "body") continue; int[] v = Body.F[f]; double z = 0; bool ok = true; foreach (int q in v) { ok = ok && far[q].Len() > .995; z += Body.P[q].z / v.Length; } if (!ok || z > .645) continue; for (int q = 1; q + 1 < v.Length; q++) o.Add(new V[] { bp[v[0]], bp[v[q]], bp[v[q + 1]] }, new V[] { bn[v[0]], bn[v[q]], bn[v[q + 1]] }); }
         return o;
+    }
+
+    // A full beard seen from the side, in metres forward of the ear and above the mouth on a middling face: down in front of
+    // the ear, along the cheek to the corner of the mouth, under the chin, and back up the neck to the ear lobe.
+    static readonly double[] SideX = { .0190, .0188, .0196, .0230, .0310, .0440, .0590, .0750, .1400, .1400, .0460, .0260, .0060, -.0090, -.0170, -.0215, -.0200, -.0080, -.0050, -.0050 };
+    static readonly double[] SideY = { .0860, .0600, .0460, .0350, .0250, .0165, .0105, .0070, .0070, -.0800, -.0610, -.0510, -.0380, -.0200, -.0030, .0120, .0300, .0380, .0480, .0860 };
+    // How far inside that outline a place is. Negative outside.
+    static double Inside(double x, double y) {
+        double best = 1e9; bool on = false; int n = SideX.Length; for (int i = 0, j = n - 1; i < n; j = i++) { double ax = SideX[j], ay = SideY[j], bx = SideX[i] - ax, by = SideY[i] - ay, t = Cl(((x - ax) * bx + (y - ay) * by) / (bx * bx + by * by), 0, 1), dx = x - ax - bx * t, dy = y - ay - by * t; best = Math.Min(best, dx * dx + dy * dy); if ((SideY[i] > y) != (ay > y) && x < ax + (y - ay) / by * bx) on = !on; }
+        return Math.Sqrt(best) * (on ? 1 : -1);
+    }
+    // 1 at the edge of the lips, less on them.
+    static double Lips(V p, V mo) { double y = p.y - mo.y - .0005; return Math.Sqrt(p.z * p.z / (.0285 * .0285) + y * y / (.0108 * .0108)); }
+
+    // Sets where the beard grows: never on the ears or lips, thinning out at its edges. The skin is shaded from this too.
+    static void BeardLine(Person k, Head h) {
+        string b = k.Beard; V mo = h.Mouth; if (b == "") { beardArea = delegate (V p, V n, double m) { return 0; }; return; }
+        double front = h.Lug.P.Max(delegate (V p) { return p.x; }), sx = .097 / (mo.x - front), sy = .077 / (h.Eye.y - mo.y);
+        beardArea = delegate (V p, V n, double m) {
+            double az = Math.Abs(p.z), y = (p.y - mo.y) * sy, x = (p.x - front) * sx, w = .0016 * Wob(p, 170, 4) + .0009 * Wob(p, 460, 6); if (x < -.026 || y < -.09 || y > .09) return 0; double lip = Lips(p, mo); if (lip < 1) return 0;
+            // Round the mouth: a moustache under the nose, down past the corners of the mouth, and a small patch under the lip.
+            double top = .0215 - .30 * Math.Max(0, az - .015), tash = Smooth(top + .002, top - .0025, y + w * .6) * Smooth(-.016, -.010, y) * (n.y < -.45 && y > .010 ? 0 : 1) * (1 - .35 * Smooth(.0028, .0008, az) * Smooth(.011, .015, y)), clear = Smooth(1.0, 1.14, lip), bare = 1 - .60 * Math.Exp(-Math.Pow((az - .0160) / .0060, 2) - Math.Pow((y + .0135) / .0042, 2)); double d;
+            if (b == "goatee") {
+                double wide = .0375 - .16 * Math.Max(0, -.012 - y) - 7 * Math.Pow(Math.Max(0, -.026 - y), 2), under = Smooth(.050, .064, x); d = Smooth(wide + .0015, wide - .0045, az + w) * Math.Max(tash, Smooth(-.010, -.014, y)) * under;
+            } else {
+                double soft = b == "stubble" ? .006 : .002, full = b == "stubble" ? .0135 : Mix(.0080, .0045, Smooth(.022, .040, y)), into = Inside(x, y) + w * 1.6; d = Smooth(-soft, full, into) * Smooth(.026, .036, az); d = Math.Max(d, Smooth(.046, .036, az) * Math.Max(tash, Smooth(-.010, -.014, y) * Smooth(-soft, full, into)));
+                d *= Mix(.45, 1, Smooth(.086, .066, y)); // starts thinly, under the end of the haircut
+            }
+            if (d <= 0) return 0; if (az > .045 && y > -.02) { int at; d *= Smooth(.0027, .0048, h.Lug.From(p, .0050, out at)); } return d * clear * bare * (b == "stubble" ? .92 : 1);
+        };
+    }
+
+    // Beards lie along the skin the way they are combed: down the cheeks, forward under the jaw, out and down from the middle
+    // of the lip. Short on the cheeks and sideburns, and longest at the chin.
+    static List<Strand> Beard(Person k, Head h, int seed) {
+        BeardLine(k, h); List<Strand> o = new List<Strand>(); if (k.Beard == "" || k.Beard == "stubble") return o; bool full = k.Beard == "full"; Random rnd = new Random(seed + 77); V mo = h.Mouth;
+        Near skin = new Near(); for (int i = 0; i < h.Tri.Count; i++) if (h.Tri[i][0].y < h.Eye.y + .02 && h.Tri[i][0].y > mo.y - .13) skin.Add(h.Tri[i], h.Nor[i]);
+        foreach (Root3 r in Scatter(h, full ? 8300 : 3000, rnd, delegate (V p, V n, double m) { return beardArea(p, n, m) * (n.y < -.55 ? .58 : p.y > mo.y + .004 && Math.Abs(p.z) < .034 ? 1 : .80); })) { // fewest where the jaw hides them, most on the lip, which is small
+            double az = Math.Abs(r.P.z), y = r.P.y - mo.y, sd = r.P.z >= 0 ? 1 : -1, low = Smooth(-.012, -.042, y) * Smooth(.050, .018, az), burn = Smooth(.024, .052, y), below = Smooth(-.35, -.75, r.N.y) * Smooth(-.012, -.028, y); bool lip = az < .044 && y > -.004;
+            double len = lip ? Mix(.0072, .0085, Smooth(.012, .034, az)) : Mix(Mix(.0122, .0062, burn), .0225, low); len = Mix(len, .0125, below * .8) * (full ? 1 : .48) * Mix(.72, 1.15, rnd.NextDouble()) * Mix(.48, 1, r.W);
+            V j = new V(rnd.NextDouble() - .5, rnd.NextDouble() - .5, rnd.NextDouble() - .5), go = lip ? Mixv(new V(0, -.62, sd * Mix(.25, 1.05, Smooth(.001, .012, az))), new V(0, -1, sd * .10), Smooth(.022, .036, az)) : Mixv(new V(-.14 + .22 * low, -1, -.14 * sd * low), new V(.75, -.75, 0), below); go = go + j * .42;
+            double lift = Mix(.0007, .0020 + .0030 * low, rnd.NextDouble()) * (full ? 1 : .7), loose = Mix(.0010, .0130, low); o.Add(new Strand { P = Lie(skin, r.P, r.N, go, len, 4, lift, loose), Seed = rnd.NextDouble() }); }
+        return o;
+    }
+    // A hair laid along the skin from its root, rising to `lift` above it. It may stand `loose` further off where the skin turns away.
+    static V[] Lie(Near skin, V p, V n, V go, double len, int nn, double lift, double loose) {
+        V[] o = new V[nn]; o[0] = p; int sub = 3; double ds = len / ((nn - 1) * sub);
+        for (int i = 1; i < nn; i++) { for (int s = 1; s <= sub; s++) { double t = ((i - 1) * sub + s) / (double)((nn - 1) * sub), low = lift * Smooth(0, .45, t) + .0002; p = p + Unit(go - n * (go.Dot(n) - .10)) * ds; int at; if (skin.From(p, .012, out at) >= .012) continue; n = skin.N[at]; double up = (p - skin.P[at]).Dot(n); p = p + n * (Cl(up, low, low + loose * t) - up); } o[i] = p; } return o;
+    }
+    // Cuts back any whisker that would lie over an ear or the lips, and leaves out the ones that still do.
+    static List<Strand> Trim(List<Strand> a, Head h) {
+        List<Strand> o = new List<Strand>(); foreach (Strand s in a) { bool ok = false; for (int cut = 0; cut < 5 && !ok; cut++) { ok = true; if (cut > 0) for (int i = 1; i < s.P.Length; i++) s.P[i] = s.P[0] + (s.P[i] - s.P[0]) * .72; for (int i = 0; i < s.P.Length && ok; i++) { int at; ok = (Math.Abs(s.P[i].z) < .045 || h.Lug.From(s.P[i], .0026, out at) >= .0026) && (s.P[i].x < h.Mouth.x - .03 || Lips(s.P[i], h.Mouth) > (i == 0 ? .99 : .94)); } } if (ok) o.Add(s); } return o;
     }
 
     // Eyebrows: hairs rooted where the eyebrow card is opaque, sweeping out toward the temple.
@@ -206,7 +269,7 @@ public static partial class Human {
     }
 
     static void Groom(Person k, Rest r, V[] m, V[] bp, V[] bn, double[][] bw, List<Bit> bits, string dir) {
-        Head h = Study(r, m, bp, bn, bw, bits); int seed = 0; foreach (char ch in k.Name) seed = seed * 31 + ch; seed &= 0xffff; int nodes = 0; if (k.Styles != null) k.Style = k.Styles[0]; List<Strand> hair = k.Style == "" ? new List<Strand>() : Hair(k, h, seed, out nodes); List<Strand> beard = Beard(k, h, seed); Brows(bits, h, beard, new Random(seed + 5));
+        Head h = Study(r, m, bp, bn, bw, bits); int seed = 0; foreach (char ch in k.Name) seed = seed * 31 + ch; seed &= 0xffff; int nodes = 0; if (k.Styles != null) k.Style = k.Styles[0]; List<Strand> hair = k.Style == "" ? new List<Strand>() : Hair(k, h, seed, out nodes); List<Strand> beard = Trim(Beard(k, h, seed), h); Brows(bits, h, beard, new Random(seed + 5));
         foreach (Bit b in bits) if (b.Mat == SKIN) { b.Paint = new List<float[]>(); for (int i = 0; i < b.P.Count; i++) { bool head = b.W[i][4] > .5; b.Paint.Add(new float[] { head && k.Style != "" ? (float)scalpArea(b.P[i] - new V(0, .007, 0), b.N[i], 1) : 0, head && k.Beard != "" ? (float)beardArea(b.P[i], b.N[i], 1) : 0 }); } }
         if (beard.Count > 0) Shade(beard, h); Bit skin = bits.First(delegate (Bit b) { return b.Mat == SKIN; });
         if (k.Styles == null) { if (hair.Count > 0) { Shade(hair, h); Bit cap = Under(k, skin); if (cap.T.Count > 0) bits.Add(cap); } Pack(Path.Combine(dir, k.Name + ".hair"), h, hair, nodes, beard, seed); }
