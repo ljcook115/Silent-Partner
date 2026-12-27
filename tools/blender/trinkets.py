@@ -54,10 +54,9 @@ class Body:
         self.kd.balance()
 
     def weights(self, p):
-        """Bones and weights at a point on the clothing, blended from the vertices round it."""
-        near = self.kd.find_n(p, 5)
-        sum_ = {}
-        for _, i, d in near:
+        """Bones and weights at a point on the clothing, blended from the vertices round it. A dict of them is used as it is."""
+        sum_ = dict(p) if isinstance(p, dict) else {}
+        for _, i, d in () if sum_ else self.kd.find_n(p, 5):
             k = 1 / (d + 0.004)
             for b, w in zip(self.B[i], self.W[i]):
                 sum_[int(b)] = sum_.get(int(b), 0) + float(w) * k
@@ -206,6 +205,53 @@ def lanyard(p, body, zn, y, drop, mat):
     return end
 
 
+# -------------------------------------------------------------- earpieces
+# How the partners hear their handler. Each is on the right ear, the one the camera sees during the call in the lift.
+
+def ear(b):
+    """The bowl of the right ear, level with its rim and facing the way the ear does. For seat: X forward, Y up, Z out."""
+    x, z = b.J[HEAD].x + 0.0025, b.J[HEAD].z + 0.0195
+    rear, front = (b.hit((x + d, -1, z), (0, 1, 0))[0] for d in (-0.012, 0.0115))
+    d = front - rear
+    return rear.lerp(front, 0.012 / 0.0235), Vector((d.y, -d.x, 0)).normalized()
+
+
+def beside(b, x, z, off):
+    """A point that far off whatever is outermost on their right. Below nought is underneath it."""
+    q, n = b.hit((x, -1, z), (0, 1, 0))
+    return q + n * off
+
+
+def cord(p, mat, path, r, sides=5, hang=None, curl=0.0, turns=0, span=(0, 1), per=8):
+    """Lead along a path, curly for the `span` of it given. Each ring of it moves as one, with what it lies on, or with
+    what hang(how far along) says."""
+    c = spline(path, 12)
+    far = [0.0]
+    for a, q in zip(c, c[1:]):
+        far.append(far[-1] + (q - a).length)
+    n = max(4, round(far[-1] / 0.004))
+    ts = [i / n for i in range(n + 1)]
+    if turns:
+        ts = sorted([t for t in ts if not span[0] <= t <= span[1]] + [mix(*span, i / (turns * per)) for i in range(turns * per + 1)])
+    mid, pts, up = [], [], None
+    for t in ts:
+        i = min(len(c) - 2, max(0, sum(f < t * far[-1] for f in far) - 1))
+        d = (c[i + 1] - c[i]).normalized()
+        q = c[i] + d * (t * far[-1] - far[i])
+        up = up or d.orthogonal()
+        up = (up - d * up.dot(d)).normalized()
+        mid.append(q)
+        u = (t - span[0]) / (span[1] - span[0])
+        if turns and 0 <= u <= 1:
+            a = TAU * turns * u
+            q = q + (up * math.cos(a) + d.cross(up) * math.sin(a)) * curl * smooth(0, 0.08, u) * smooth(0, 0.08, 1 - u)
+        pts.append(q)
+    first = len(p.A)
+    p.tube(mat, pts, r, sides)
+    for i, q in enumerate(mid):
+        p.A[first + i * sides:first + (i + 1) * sides] = [hang(ts[i]) if hang else q] * sides
+
+
 # ---------------------------------------------------------------- players
 
 def player_suit(p, b):
@@ -247,6 +293,17 @@ def player_suit(p, b):
         for a, l in ((30, 0.011), (215, 0.0075)):
             with p.at((0, 0, 0.0065), (0, 0, a)):
                 p.box("dark", (0, l / 2, 0), (0.0012, l, 0.0005), 0)
+    # The kind of earpiece bodyguards wear: a black bud, and a pale curly tube down into his collar
+    e, n = ear(b)
+    with seat(p, (e, n)):
+        p.lathe("rubber", [(0, -0.0085), (0.0040, -0.0080), (0.0066, -0.0030), (0.0074, 0.0005), (0.0074, 0.0030), (0.0066, 0.0042), (0, 0.0046)], seg=16)
+        p.lathe("graphite", [(0.0054, 0.0040), (0.0054, 0.0052), (0.0046, 0.0056), (0.0030, 0.0056)], seg=16)
+        p.ball("ledc", (0, 0, 0.0050), 0.0030, 10, 6, 0.6)
+        p.cyl("rubber", (0.0042, 0.0062, 0.0020), 0.0024, 0.0070, 8, 0.0006, (-62, 0, -24))
+    at = lambda x, y, z: e + Vector((x, y, z))
+    path = [at(0.0050, -0.0042, 0.0085), at(0.0062, -0.0050, 0.0175), at(0.0035, -0.0068, 0.0265), at(-0.0030, -0.0050, 0.0315), at(-0.0100, -0.0020, 0.0290), at(-0.0160, 0.0008, 0.0195), at(-0.0182, 0.0022, 0.0070), at(-0.0176, 0.0050, -0.0060)]
+    path += [beside(b, e.x + x, e.z + z, off) for x, z, off in ((-0.0170, -0.018, 0.0062), (-0.0180, -0.030, 0.0056), (-0.0195, -0.045, 0.0054), (-0.0215, -0.060, 0.0052), (-0.0225, -0.074, 0.0044), (-0.0235, -0.092, -0.0034), (-0.0240, -0.104, -0.0040))]
+    cord(p, "white", path, 0.00125, 5, None, 0.0034, 13, (0.47, 0.86))
 
 
 def player_red(p, b):
@@ -290,6 +347,20 @@ def player_red(p, b):
     with seat(p, b.flank(0.02, b.J[HIPS].z + 0.075, -1), 0, 0.004):  # pager, buzzing
         p.box("dark", (0, 0, 0.008), (0.062, 0.042, 0.018), 0.004, 2)
         p.box("ledg", (0, 0.010, 0.0175), (0.044, 0.012, 0.001), 0)
+    # Gold in his ear too, hooked over the arm of his glasses, with a bar to talk into
+    e, n = ear(b)
+    with seat(p, (e, n)):
+        p.lathe("dark", [(0, -0.0080), (0.0045, -0.0075), (0.0062, -0.0020), (0.0062, 0.0020)], seg=12)
+        p.lathe("gold", [(0.0060, 0.0012), (0.0098, 0.0012), (0.0108, 0.0024), (0.0108, 0.0046), (0.0098, 0.0058), (0.0082, 0.0058), (0.0078, 0.0048)], seg=24)
+        p.lathe("ledp", [(0.0079, 0.0049), (0.0070, 0.0056), (0.0058, 0.0056), (0.0052, 0.0049)], seg=24)
+        p.lathe("gold", [(0.0053, 0.0048), (0.0040, 0.0066), (0, 0.0074)], seg=8)
+        with p.at((0, 0, 0.0026), (0, -13, -33)):
+            p.prism("gold", [(0.0095, -0.0036), (0.0430, -0.0024), (0.0445, 0), (0.0430, 0.0024), (0.0095, 0.0036)], -0.0014, 0.0016, 0.0009, 1)
+            for i in range(3):
+                p.box("dark", (0.0405 - 0.0026 * i, 0, 0.0017), (0.0012, 0.0030, 0.0004), 0)
+        at = lambda x, y, z: p.stack[-1].inverted() @ (e + Vector((x, y, z)))
+        path = [at(0.0062, -0.0018, 0.0080), at(0.0112, -0.0024, 0.0200), at(0.0105, -0.0034, 0.0310), at(0.0040, -0.0055, 0.0375), at(-0.0060, -0.0068, 0.0378), at(-0.0155, -0.0052, 0.0310), at(-0.0205, -0.0025, 0.0180), at(-0.0212, 0.0005, 0.0040), at(-0.0185, 0.0045, -0.0090), at(-0.0125, 0.0095, -0.0195)]
+        p.tube("gold", path, lambda t: 0.0021 - 0.0008 * t, 8, smooth_n=3)
 
 
 def player_coat(p, b):
@@ -362,6 +433,33 @@ def player_coat(p, b):
                 p.lathe(m, [(0.0095, 0), (0.0095, 0.002), (0.0045, 0.002)], (0, -0.028, 0), 10)
                 p.box(m, (0, -0.054, 0.001), (0.0040, 0.036, 0.002), 0)
                 p.box(m, (0.004, -0.066, 0.001), (0.006, 0.010, 0.002), 0)
+    # Army surplus on his ear, wired into his throat
+    e, n = ear(b)
+    plate = lambda w, h, c: [(w - c, -h), (w, -h + c), (w, h - c * 1.6), (w - c * 1.6, h), (-w + c, h), (-w, h - c), (-w, -h + c * 1.6), (-w + c * 1.6, -h)]
+    with seat(p, (e, n)):
+        with p.at((-0.0010, 0.0030, 0)):
+            p.prism("rubber", plate(0.0150, 0.0195, 0.005), -0.0030, 0.0040, 0.0015, 1)
+            p.prism("graphite", plate(0.0165, 0.0210, 0.006), 0.0035, 0.0100, 0.0014, 1)
+            p.prism("steel", plate(0.0118, 0.0160, 0.005), 0.0098, 0.0122, 0.0008, 1)
+            p.box("dark", (0, 0.0060, 0.0122), (0.0170, 0.0062, 0.0008), 0)
+            p.box("ledp", (0, 0.0060, 0.0126), (0.0145, 0.0036, 0.0012), 0)
+            for i in range(3):
+                p.box("dark", (0, -0.0030 - 0.0036 * i, 0.0122), (0.0130, 0.0016, 0.0008), 0)
+            for x in (-1, 1):
+                for y in (-1, 1):
+                    p.lathe("chrome", [(0.0017, 0), (0.0013, 0.0011), (0, 0.0011)], (x * 0.0132, y * 0.0136, 0.0098), 6)
+            p.cyl("graphite", (-0.0095, 0.0235, 0.0068), 0.0028, 0.0070, 8, 0.0006, (-90, 0, 0))
+            p.tube("rubber", [(-0.0095, 0.0260, 0.0068), (-0.0110, 0.0460, 0.0068)], 0.0015, 6)
+        p.cyl("chrome", (0.0135, -0.0105, 0.0085), 0.0050, 0.0080, 12, 0.0010)
+        p.cyl("rubber", (-0.0010, -0.0190, 0.0066), 0.0030, 0.0060, 8, 0.0008, (90, 0, 0))
+        boom = [e + n * 0.0110 + Vector((0.0120, 0.0054, -0.0105))] + [beside(b, e.x + x, e.z + z, off) for x, z, off in ((0.026, -0.018, 0.0100), (0.040, -0.026, 0.0085), (0.054, -0.031, 0.0085))]
+        boom = [p.stack[-1].inverted() @ q for q in boom]
+        p.tube("steel", boom, 0.0019, 6, smooth_n=3)
+        d = (boom[-1] - boom[-2]).normalized()
+        p.tube("rubber", [boom[-1] + d * k for k in (-0.004, -0.002, 0.006, 0.008)], lambda t: 0.0028 if t in (0, 1) else 0.0044, 8)
+    at = lambda x, y, z: e + Vector((x, y, z))
+    path = [e + n * 0.0066 + Vector((-0.0008, 0, -0.0200)), at(0.0030, -0.0050, -0.0300), at(0.0085, 0.0020, -0.0440), at(0.0140, 0.0110, -0.0590), at(0.0185, 0.0205, -0.0760), at(0.0205, 0.0265, -0.0900)]
+    cord(p, "rubber", path, 0.0017, 6)
 
 
 def player_bull(p, b):
@@ -397,6 +495,25 @@ def player_bull(p, b):
         with seat(p, q, 10 - 12 * i, 0.004 + 0.002 * i):
             L = 0.17 + 0.05 * i
             p.sheet("paper", lambda u, v: ((u - 0.5) * 0.012 + 0.010 * math.sin(v * 7 + i), 0.020 - L * v, 0.004 + 0.012 * abs(math.sin(v * 8 + i))), 1, 18, 0.0008)
+    # His own ears are under the mask, so he is tagged like the rest of the herd: line 5, on a curly phone cord.
+    # The mask hangs from the head joint alone (_push in scripts/figure.gd), so this does too.
+    at = lambda x, y, z: b.J[HEAD] + Vector((x, y, z))
+    first = len(p.A)
+    with seat(p, (at(0.0040, -0.1500, 0.0720), Vector((0.95, -0.31, 0)))):
+        p.prism("mustard", [(-0.0145, -0.0440), (0.0145, -0.0440), (0.0160, -0.0425), (0.0160, -0.0185), (0.0062, -0.0110), (0.0062, 0.0060), (-0.0062, 0.0060), (-0.0062, -0.0110), (-0.0160, -0.0185), (-0.0160, -0.0425)], 0, 0.0020, 0.0006, 1)
+        v, f = flat_text("5", 0.034)
+        p.emit([(x, y - 0.0305, 0.0023) for x, y in v], f, "dark")
+        p.lathe("rubber", [(0, -0.0040), (0.0100, -0.0040), (0.0108, 0.0010), (0.0100, 0.0050), (0.0078, 0.0062)], seg=18)
+        p.lathe("ledc", [(0.0079, 0.0061), (0.0072, 0.0070), (0.0058, 0.0070), (0.0052, 0.0061)], seg=20)
+        p.lathe("chrome", [(0.0053, 0.0060), (0.0040, 0.0078), (0, 0.0084)], seg=12)
+    p.cyl("rubber", at(-0.0230, -0.1460, 0.0705), 0.0055, 0.0100, 10, 0.0012, (0, 90, 0))
+    p.A[first:] = [{HEAD: 1.0}] * (len(p.A) - first)
+
+    def hang(t):                                       # the neck turns half as far as the head, so the cord swings round the mask
+        k = smooth(0.2, 1.0, t)
+        return {HEAD: 1 - k, NECK: k}
+    path = [at(*q) for q in ((-0.0260, -0.1460, 0.0690), (-0.0300, -0.1450, 0.0560), (-0.0290, -0.1370, 0.0350), (-0.0220, -0.1230, 0.0), (-0.0130, -0.1130, -0.0350), (-0.0080, -0.1060, -0.0650), (-0.0065, -0.1010, -0.0850), (-0.0070, -0.0985, -0.1010))]
+    cord(p, "pink", path, 0.0014, 5, hang, 0.0044, 17, (0.12, 0.90))
 
 
 # --------------------------------------------------------- everybody else
