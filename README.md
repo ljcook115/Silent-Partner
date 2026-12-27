@@ -104,7 +104,7 @@ Kicks and punches work too, slowly, and you can dive through a wall that is alre
 | --- | --- |
 | `tools/blender/furniture.py` | Every desk, chair, sofa, machine and piece of clutter |
 | `tools/blender/guns.py` | Every gun the guards carry |
-| `tools/blender/trinkets.py` | Badges, scarves, chains, back patches and other details for each character |
+| `tools/blender/trinkets.py` | Earpieces, badges, scarves, chains, back patches and other details for each character |
 | `tools/blender/kit.py` | The modelling tools they share, baked shading, and export |
 
 The `.blend` files are for looking at. Changes made in them are not read back into the game.
