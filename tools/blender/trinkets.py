@@ -106,6 +106,52 @@ def seat(p, spot, spin=0, lift=0.0):
     return go()
 
 
+def taut(b, run, half, off):
+    """A strap pulled tight along a run of spots: three lines of points, `half` either side of the middle one, that bridge
+    the folds under them instead of dipping in."""
+    n_ = len(run)
+    near = lambda i, k: range(max(0, i - k), min(n_, i + k + 1))
+    norm = [sum((run[j][1] for j in near(i, 3)), Vector()).normalized() for i in range(n_)]
+    lanes = []
+    for k in (-1, 0, 1):
+        lane = []
+        for i, (q, _) in enumerate(run):
+            d = (run[min(n_ - 1, i + 1)][0] - run[max(0, i - 1)][0]).normalized()
+            at = q + d.cross(norm[i]).normalized() * half * k
+            on = b.tree.ray_cast(at + norm[i] * 0.05, -norm[i], 0.09)[0]
+            lane.append(on if on is not None else at)
+        lanes.append(lane)
+    # How far each spot has to come out to clear the cloth beside it and along from it.
+    rise = [max((lanes[k][j] - lanes[k][i]).dot(norm[i]) for k in range(3) for j in near(i, 3)) for i in range(n_)]
+    rise = [max(rise[i], sum(rise[j] for j in near(i, 2)) / len(near(i, 2))) for i in range(n_)]
+    flat = [max((lanes[k][i] - lanes[1][i]).dot(norm[i]) for k in range(3)) for i in range(n_)]
+    out = []
+    for k in range(3):
+        for i in range(n_):
+            q = lanes[k][i]
+            out.append(q + norm[i] * (off + rise[i] + max(0.0, flat[i] - (q - lanes[1][i]).dot(norm[i])) * 0.5))
+    return out, [[k * n_ + i, k * n_ + i + 1, (k + 1) * n_ + i + 1, (k + 1) * n_ + i] for k in range(2) for i in range(n_ - 1)], norm
+
+
+def rest(b, spot, lo, hi):
+    """Turns a spot so that something stiff, reaching from corner `lo` to `hi` round it, lies flat against the cloth there
+    without cutting into it."""
+    q, n = spot
+    n = Vector((n.x, n.y, 0)).normalized()
+    x = Vector((0, 0, 1)).cross(n)
+    a, c = [], []
+    for i in range(7):
+        for j in range(9):
+            u, v = mix(lo[0], hi[0], i / 6), mix(lo[1], hi[1], j / 8)
+            on = b.trunk.ray_cast(q + x * u + Vector((0, 0, v)) + n * 0.15, -n, 0.3)[0]
+            if on is not None:
+                a.append((u, v, 1.0)); c.append((on - q).dot(n))
+    a, c = np.array(a), np.array(c)
+    s, t, _ = np.linalg.lstsq(a, c, rcond=None)[0]
+    up = float((c - a[:, 0] * s - a[:, 1] * t).max())       # the highest fold decides how far off it sits
+    return q + n * up, (n - x * float(s) - Vector((0, 0, 1)) * float(t)).normalized()
+
+
 def refine(pts, faces, most=0.012):
     """Splits a flat shape finely enough to follow the folds it is laid on."""
     bm = bmesh.new()
@@ -369,7 +415,7 @@ def player_coat(p, b):
     # Tally marks down the right shoulder: three full gates and three more
     for g in range(4):
         n = 5 if g < 3 else 3
-        c = -0.150 - 0.030 * g
+        c = -0.170 - 0.029 * g
         for i in range(n):
             slash = i == 4
             x = 0.0 if slash else 0.021 - 0.014 * i
@@ -381,43 +427,38 @@ def player_coat(p, b):
                 return b.over(x + dx - 0.006, c + dy)
             decal(p, "white", [(a, e) for a, e in pts], faces, place, 0.0030)
     # Strap from the right shoulder to the left hip, front and back, strung with tokens
-    top = b.over(-0.01, -0.105)[0]
+    ys = -0.140                                        # where it crosses the shoulder, clear of the tall collar
+    top = b.over(-0.01, ys)[0]
     zh = b.J[HIPS].z + 0.075
     line = []
     for i in range(23):
         t = i / 22
-        line.append(b.front(mix(-0.105, 0.135, t), mix(top.z - 0.035, zh, t)))
+        line.append(b.front(mix(ys, 0.135, t), mix(top.z - 0.035, zh, t)))
     rear = []
     for i in range(23):
         t = i / 22
-        rear.append(b.back(mix(-0.105, 0.135, t), mix(top.z - 0.035, zh, t)))
-    over = [b.over(x, -0.105) for x in (0.055, 0.03, 0.0, -0.03, -0.055)]
+        rear.append(b.back(mix(ys, 0.135, t), mix(top.z - 0.035, zh, t)))
+    over = [b.over(x, ys) for x in (-0.045, -0.022, 0.0, 0.022, 0.045)]
     a0, a1 = (math.atan2(e[0].y, e[0].x) for e in (line[-1], rear[-1]))
     around = [b.side(mix(a0, a1, i / 9), zh) for i in range(10)]
-    for run in (line, rear, over, around):
-        # The strap keeps off the folds: take the furthest-out reading nearby.
-        v = []
-        for i, (q, n) in enumerate(run):
-            a, c = run[max(0, i - 1)][0], run[min(len(run) - 1, i + 1)][0]
-            d = (c - a).normalized()
-            w = d.cross(n).normalized() * 0.020
-            for k in (-1, 1):
-                v.append(q + w * k + n * 0.007)
-        f = [[2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2] for i in range(len(run) - 1)]
-        nn = (v[1] - v[0]).cross(v[3] - v[0])
-        if nn.dot(run[0][1]) < 0:
+    whole = rear[::-1] + over + line                   # one piece, up the back, over and down the front
+    for run in (whole, around):
+        v, f, norm = taut(b, run, 0.019, 0.006)
+        if (v[f[0][1]] - v[f[0][0]]).cross(v[f[0][2]] - v[f[0][0]]).dot(norm[0]) < 0:
             f = [q[::-1] for q in f]
         p.emit(v, f, "leather")
+        if run is whole:                               # what is strung on it sits on the strap, not on the coat
+            line = [(v[len(run) + i] - norm[i] * 0.006, norm[i]) for i in range(len(run) - len(line), len(run))]
     for i in range(3, 20, 3):                          # one token for each debtor
-        with seat(p, line[i], 0, 0.0075):
+        with seat(p, line[i], 0, 0.0105):
             m = ("brass", "chrome", "gold")[i % 3]
             p.lathe(m, [(0, 0), (0.0145, 0), (0.0150, 0.0014), (0.0140, 0.0030), (0.0125, 0.0024), (0, 0.0024)], seg=16)
             p.lathe("dark", [(0.0042, 0.0026), (0, 0.0026)], seg=8)
-    with seat(p, line[1], 0, 0.0075):
+    with seat(p, line[1], 0, 0.0095):
         p.box("brass", (0, 0, 0.001), (0.050, 0.030, 0.003), 0.001, 1)
         p.box("dark", (0, 0, 0.0022), (0.036, 0.018, 0.002), 0)
     # The ledger, on his left hip, brass corners and a clasp
-    with seat(p, b.flank(0.030, b.J[HIPS].z + 0.02, 1), -8, 0.008):
+    with seat(p, rest(b, b.flank(0.030, b.J[HIPS].z + 0.02, 1), (-0.055, -0.105), (0.055, 0.045)), -8, 0.002):
         p.box("leather", (0, -0.030, 0.018), (0.110, 0.150, 0.036), 0.004, 2)
         p.box("paper", (0.006, -0.030, 0.018), (0.104, 0.144, 0.026), 0)
         for x in (-1, 1):
