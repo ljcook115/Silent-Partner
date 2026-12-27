@@ -254,6 +254,7 @@ func _environment() -> void:
 	e.ssao_radius = now("ao_radius")
 	e.ssao_power = now("ao_power")
 	e.ssao_light_affect = now("ao_light")
+	e.ssao_ao_channel_affect = 1.0 if now("ao_light") > 0.0 else 0.0     # the engine ignores the line above without this
 	e.ssil_enabled = now("ssil_on")
 	e.ssil_intensity = now("ssil_intensity")
 	e.ssil_radius = now("ssil_radius")

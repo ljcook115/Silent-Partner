@@ -275,6 +275,10 @@ func _controls() -> bool:
 		# Both of these move with the music, and only the lighting is being compared.
 		main.hud.visible = false
 		main.sound.player.stop()
+		# Plants never stop swaying, so they would drown out the subtler controls.
+		for n in main.view.find_children("*", "MultiMeshInstance3D", true, false):
+			if n.multimesh.mesh.surface_get_material(0) == Flora.leaf:
+				n.visible = false
 		var o := OmniLight3D.new()
 		check(is_equal_approx(o.shadow_bias, lit.base.lamp_bias), "the default contact gap matches the engine's (%.3f)" % o.shadow_bias)
 		o.free()
