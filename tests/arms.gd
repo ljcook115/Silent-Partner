@@ -1,6 +1,6 @@
 extends SceneTree
 ## Checks that arms and hands stay outside the body, using the real skinned mesh, and draws every pose.
-##   godot --path . --script tests/arms.gd -- <out dir> <model> [sheet]
+##   godot --path . --script tests/arms.gd -- <out dir> <model> [sheet] [gun=<weapon>]
 ## From each point on the forearms and hands a ray goes straight out from the spine. If it meets the front
 ## of the torso first, that point is under the clothes, by the length of the ray.
 
@@ -23,6 +23,7 @@ var t := 0.0
 var worst := {}
 var sheet: Image
 var draw := false
+var gun := ""
 var next := 0.0
 var shots := 0
 
@@ -31,7 +32,10 @@ func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
 	out = a[0]
 	model = a[1]
-	draw = a.size() > 2
+	draw = a.has("sheet")
+	for x in a:
+		if x.begins_with("gun="):
+			gun = x.trim_prefix("gun=")
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(900, 900)
 	var e := WorldEnvironment.new()
@@ -70,6 +74,8 @@ func _next() -> void:
 		fig = Figure.new(p[0], int(p[1]))
 	root.add_child(fig)
 	fig.hair.visible = draw
+	if gun != "":
+		fig.wield(gun)
 	if verts.is_empty():
 		_read()
 	t = 0.0
@@ -224,6 +230,6 @@ func _done() -> bool:
 			bad += 1
 		print("%s %-11s %4.0f mm %-14s %d points" % ["PASS" if w[0] <= LIMIT else "FAIL", p, w[0] * 1000.0, w[1], w[2]])
 	if draw:
-		sheet.save_png("%s/arms_%s.png" % [out, model.replace(":", "")])
-	print("%s: %s" % [model, "ALL PASS" if bad == 0 else "%d poses clip" % bad])
+		sheet.save_png("%s/arms_%s.png" % [out, model.replace(":", "") + gun])
+	print("%s %s: %s" % [model, gun, "ALL PASS" if bad == 0 else "%d poses clip" % bad])
 	return true

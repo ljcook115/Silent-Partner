@@ -79,6 +79,10 @@ const SECTIONS := [
 		["led_pulse", "Strips follow the beat", 0.0, 2.0, 0.05, 1.0, "How hard the strips pulse with the music"],
 		["flash_energy", "Gun flash", 0.0, 5.0, 0.1, 1.0, "How much a shot lights the room"],
 	]],
+	["Blood", [
+		["blood_shine", "Wetness", 0.0, 2.0, 0.05, 1.0, "How glossy fresh blood is"],
+		["blood_pulse", "Follows the beat", 0.0, 2.0, 0.05, 1.0, "How hard reflections in blood throb with the music"],
+	]],
 	["Exposure and colour", [
 		["tone", "Film look", ["Linear", "Reinhard", "Filmic", "ACES", "AgX"], 3, "How bright light is squeezed onto the screen. ACES is punchy, AgX keeps colour in highlights"],
 		["exposure", "Exposure", 0.2, 4.0, 0.05, 1.15, "Overall brightness, like a camera"],
@@ -104,7 +108,7 @@ const PRESETS := {
 	},
 	"Neon": {
 		"lamp_energy": 0.75, "lamp_warmth": -0.35, "lamp_size": 0.2, "shadow_filter": 4, "fill_energy": 0.7, "fill_warmth": -0.4, "moon_energy": 0.4, "ssil_on": true, "ssil_intensity": 3.0,
-		"fog_density": 0.02, "fog_beams": 1.6, "glow_amount": 1.3, "glow_bloom": 0.08, "led_glow": 2.4, "led_pulse": 1.3, "ssr_steps": 96.0, "saturation": 1.38,
+		"fog_density": 0.02, "fog_beams": 1.6, "glow_amount": 1.3, "glow_bloom": 0.08, "led_glow": 2.4, "led_pulse": 1.3, "blood_pulse": 1.4, "ssr_steps": 96.0, "saturation": 1.38,
 	},
 	"Fast": {
 		"lamp_size": 0.0, "lamp_blur": 1.0, "shadow_filter": 2, "shadow_res": 1, "ao_quality": 1, "ssr_on": false, "fog_on": false,
@@ -119,6 +123,7 @@ var moon: DirectionalLight3D
 var halo: OmniLight3D
 var room: LevelView
 var vision: Vision
+var gore: Gore
 var screen: Viewport
 var lens := CameraAttributesPractical.new()
 var set_quality := {}            # quality settings already sent, which are slow to change
@@ -169,10 +174,11 @@ static func tint(c: Color, w: float) -> Color:
 	return c * Color.WHITE.lerp(to, absf(w))
 
 
-## New floor: lamps and the out-of-sight darkness are rebuilt with it.
-func enter(r: LevelView, seen: Vision) -> void:
+## New floor: lamps, the out-of-sight darkness and the blood are rebuilt with it.
+func enter(r: LevelView, seen: Vision, blood: Gore) -> void:
 	room = r
 	vision = seen
+	gore = blood
 	_lamps()
 	_small()
 
@@ -187,7 +193,7 @@ func apply(k := "") -> void:
 			_quality()
 		"lamp": _lamps()
 		"moon": _moon()
-		"halo", "unseen", "led", "flash": _small()
+		"halo", "unseen", "led", "flash", "blood": _small()
 		"shadow": _quality()
 		"fog":
 			_lamps()
@@ -233,6 +239,10 @@ func _small() -> void:
 		room.pulse = now("led_pulse")
 	if vision:
 		vision.veil.set_shader_parameter("dark", now("unseen"))
+	if gore:
+		for m: ShaderMaterial in [gore.stain_mat, gore.drop_mat]:
+			m.set_shader_parameter("shine", now("blood_shine"))
+			m.set_shader_parameter("follow", now("blood_pulse"))
 
 
 func _environment() -> void:

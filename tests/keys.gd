@@ -69,7 +69,11 @@ func _process(dt: float) -> bool:
 			s = main.sim
 			s.guards.clear()
 			from = s.player.pos
-			var c := s.level.center(s.level.areas[s.level.start_area].rect.get_center()) - from
+			# Straight out of the lift, without waiting for its doors.
+			s.level.lifts[0].open = 1.0
+			s.level.slide(0, 0.0)
+			s.time = 1.0
+			var c := Vector2(s.level.lifts[0].out)
 			set_meta("k", (KEY_D if c.x > 0 else KEY_A) if absf(c.x) > absf(c.y) else (KEY_S if c.y > 0 else KEY_W))
 			key(get_meta("k"), true)
 		3:
@@ -121,13 +125,17 @@ func _process(dt: float) -> bool:
 			key(KEY_R, true); key(KEY_R, false)
 		17:
 			check(main.state == 1 and main.sim.player.alive, "R retries the floor")
+			main.sim.player.slots[1] = Sim.Arm.make("ak", 2, 30)
+			main.sim.player.hand = 1
 			main.sim.over = true
 			main.sim.events.append({"t": "win"})
 		18:
 			check(main.state == 3, "win shows the perk screen")
 			main.hud.perk_chosen.emit("mag")
 		19:
-			check(main.floor_no == 2 and main.sim.player.mag_size > 12, "perk applies on the next floor")
+			check(main.floor_no == 2 and main.sim.player.slots[0].size > 12, "perk applies on the next floor")
+			check(main.sim.player.kind() == "ak" and main.sim.player.mag == 30 and main.hero.weapon == "ak" and main.hero.stowed_kind == "beretta", "the gun you left with comes too, reloaded")
+			main.sim.player.hand = 0
 			# A finisher with the mouse in the far corner: the camera has to stay with the fight.
 			s = main.sim
 			while s.guards.size() > 1:
@@ -158,16 +166,20 @@ func _process(dt: float) -> bool:
 			check(at.distance_to(Vector2(0.5, 0.5)) < 0.16, "the camera centres on a finisher (%s, pointer at %s)" % [at, main.get_viewport().get_mouse_position() / m])
 			check(main.height_now < float(get_meta("height")) * 0.75, "and closes in")
 			main.hush_t = 0.0
-			key(KEY_F2, true); key(KEY_F2, false)
-			set_meta("skin", main.hud.skin)
+			set_meta("hero", main.hero.get_instance_id())
+			key(KEY_F3, true); key(KEY_F3, false)
 		23:
-			check(main.hud.skin == (int(get_meta("skin")) + 1) % 3 or main.hud.skin != int(get_meta("skin")), "F2 changes the interface")
+			check(not NewLook.wanted and main.hero.get_instance_id() != int(get_meta("hero")), "F3 swaps to the old character models")
+			check(main.figures.values().all(func(f: Figure) -> bool: return not f.hair is StripHair), "F3 gives the guards their old hair")
+			key(KEY_F3, true); key(KEY_F3, false)
 			main.calls = true
 			main.heard = 0
 			main._start_floor()
 			check(main.state == 5, "the lift phone rings before a floor")
 			key(KEY_SPACE, true); key(KEY_SPACE, false)
 		24:
+			check(NewLook.wanted, "and back to the new ones")
+			check(main.figures.values().all(func(f: Figure) -> bool: return f.hair is StripHair or f.model == "heavy"), "guards wear the new hair")
 			check(main.state == 5 and main.hud.line_at == 0, "Space finishes the line")
 			key(KEY_SPACE, true); key(KEY_SPACE, false)
 		25:

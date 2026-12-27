@@ -165,8 +165,38 @@ public static class Synth {
         Level(Path.Combine(dir, "shot_" + gun + "_" + take + ".wav"), l, r, 0, n, "H 42 0 0.7; p 95 3 0.9; p 340 -3.5 1.0; p 1500 1 0.9; p 3300 -2 1.3; h 8000 1.5 0.7", lufs, false);
     }
 
+    // The guards' guns with nothing on the barrel: a crack, the push of air behind it, a snap on top, then whatever the
+    // works do afterwards. Each is told apart by how deep and how long, so a fight can be read by ear.
+    public static void Guns(string dir) {
+        Directory.CreateDirectory(dir);
+        string small = "H 60 0 0.7; p 160 2 0.9; p 2600 2 0.9", rifle = "H 45 0 0.7; p 110 2 0.9; p 2900 2 0.9; h 8000 -1.5 0.7", big = "H 38 0 0.7; p 85 2 0.9; p 400 -2 1.0; h 7000 -1 0.7";
+        Fx(dir, "gun_mp5", 0.24, -7.8, 0.35, small, Mix(Noise(5000, 0.9, 0, 0, 40, 3.8), Drop(310, 80, 65, 30, 0.9), Noise(3800, 1.2, 2, 0, 110, 1.2), Noise(2600, 4, 1, 0.045, 140, 1.2)));
+        Fx(dir, "gun_uzi", 0.26, -8.2, 0.4, small, Mix(Noise(4200, 0.8, 0, 0, 36, 4.4), Drop(290, 62, 55, 24, 1.1), Tone(1480, 0.018, 80, 0.35), Noise(2100, 3, 1, 0.03, 110, 1.8)));
+        Fx(dir, "gun_p90", 0.22, -7.9, 0.35, small, Mix(Noise(7200, 0.8, 0, 0, 46, 3.8), Drop(420, 95, 80, 34, 0.8), Noise(4600, 1.0, 2, 0, 120, 1.6), Noise(3300, 4, 1, 0.03, 160, 1.0)));
+        Fx(dir, "gun_m4", 0.36, -8, 0.5, rifle, Mix(Noise(7000, 0.7, 0, 0, 24, 5.0), Drop(360, 58, 50, 15, 1.2), Noise(4200, 0.9, 2, 0, 48, 2.0), Noise(2900, 5, 1, 0.05, 110, 1.1)));
+        Fx(dir, "gun_ak", 0.42, -7.5, 0.6, rifle, Mix(Noise(4600, 0.7, 0, 0, 18, 5.5), Drop(280, 44, 38, 11, 1.4), Noise(3000, 0.8, 2, 0, 44, 1.8), Tone(920, 0.02, 50, 0.25), Noise(1800, 4, 1, 0.055, 90, 1.6)));
+        Fx(dir, "gun_aug", 0.34, -8, 0.5, rifle, Mix(Noise(6200, 0.75, 0, 0, 26, 4.6), Drop(330, 54, 46, 16, 1.15), Noise(3800, 1.0, 2, 0, 60, 1.6), Noise(1500, 3, 1, 0.04, 80, 1.2)));
+        Fx(dir, "gun_sawn", 0.7, -6.5, 0.8, big, Mix(Noise(2600, 0.7, 0, 0, 8, 7.0), Drop(200, 32, 22, 6, 1.9), Noise(4200, 0.8, 2, 0, 30, 1.6)));
+        Fx(dir, "gun_spas", 0.5, -6.8, 0.6, big, Mix(Noise(3800, 0.7, 0, 0, 13, 6.0), Drop(250, 40, 28, 8, 1.5), Noise(2400, 4, 1, 0.10, 80, 1.6), Noise(3200, 4, 1, 0.16, 80, 1.4)));
+        Fx(dir, "gun_striker", 0.5, -6.8, 0.6, big, Mix(Noise(3200, 0.7, 0, 0, 12, 6.0), Drop(230, 42, 30, 9, 1.5), Tone(1900, 0.14, 60, 0.2), Noise(2700, 6, 1, 0.14, 120, 1.8), Noise(2700, 6, 1, 0.22, 120, 1.2)));
+    }
+
+    // Plasterboard being hit and coming down, and the lift.
+    public static void Building(string dir) {
+        Directory.CreateDirectory(dir);
+        Fx(dir, "wall_hit", 0.42, -14, 0.14, "H 48 0 0.7; p 220 3 0.9; p 1800 2 0.9", Mix(Drop(190, 62, 45, 19, 1.3), Noise(900, 0.9, 0, 0, 30, 3.2), Noise(2600, 1.4, 1, 0, 60, 1.8), Noise(3400, 2, 1, 0.07, 26, 0.7), Noise(2100, 2, 1, 0.13, 22, 0.5)));
+        Voice[] g = new Voice[34]; Random gr = new Random(21);
+        g[0] = Drop(150, 40, 20, 6.5, 1.5); g[1] = Noise(700, 0.8, 0, 0, 7, 4.2); g[2] = Noise(2300, 0.9, 1, 0, 14, 2.6); g[3] = Noise(1500, 0.8, 0, 0.16, 6, 1.7);
+        for (int i = 4; i < 34; i++) { double at = 0.05 + Math.Pow(gr.NextDouble(), 1.4) * 1.05; g[i] = i % 3 == 0 ? Tone(150 + gr.NextDouble() * 260, at, 34 + gr.NextDouble() * 30, 0.5 * (1.2 - at)) : Noise(700 + gr.NextDouble() * 2600, 2.4, 1, at, 45 + gr.NextDouble() * 60, 1.9 * (1.25 - at)); }
+        Fx(dir, "wall_break", 1.35, -9.5, 0.35, "H 40 0 0.7; p 110 3 0.9; p 420 -2 1.0; p 2600 2 0.9; h 7000 -2 0.7", Mix(g));
+        Filt roll = new Filt(), air = new Filt();
+        Fx(dir, "lift_door", 0.85, -21, 0.2, "H 70 0 0.7", delegate (double t, Random r) { double e = Math.Min(1, t * 14) * Math.Min(1, Math.Max(0, 0.62 - t) * 9), v = Nz(r); roll.Run(v, 260 + 160 * Math.Sin(t * 7), 1.4); air.Run(v, 2400 + 900 * t, 0.9); double stop = t > 0.60 ? Math.Tanh(S(92, t - 0.60) * 2) * Math.Exp(-(t - 0.60) * 26) + v * 0.5 * Math.Exp(-(t - 0.60) * 90) : 0; return (roll.Bp * 1.6 + air.Bp * 0.35 + S(118, t) * 0.10) * e + stop * 0.9; });
+    }
+
     public static void Effects(string dir) {
         Directory.CreateDirectory(dir);
+        Guns(dir);
+        Building(dir);
         for (int take = 1; take <= 3; take++) {
             Shot(dir, "beretta", take, 205, 58, 21, 4400, 900, 34, new double[] { .040, .078 }, new double[] { 2150, 3350, 5100 }, .26, -12);
             Shot(dir, "1911", take, 170, 55, 16, 3000, 620, 25, new double[] { .050, .096 }, new double[] { 1480, 2560, 4050 }, .30, -11.5);

@@ -22,6 +22,8 @@ func _process(_dt: float) -> bool:
 		"idle": _idle(shard)
 		"bot": _bots(shard)
 		"rules": _rules()
+		"guns": _arsenal()
+		"wreck": _wreck()
 	print(part, shard, " RESULT: ", "ALL PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(1 if fails else 0)
 	return true
@@ -45,6 +47,7 @@ func _gen(shard: int) -> void:
 		check(lv.find_path(lv.start, lv.terminal).size() > 0, "path start->terminal %d" % i)
 		check(lv.center(lv.nearest_nav(lv.terminal)).distance_to(lv.terminal) < 2.0, "terminal in reach %d" % i)
 		check(lv.reach[lv.idx(lv.exit)] * 0.5 > 15.0, "exit is far %d" % i)
+		_rooms(lv, i)
 		var s := Sim.new(lv, n, {}, i)
 		for g in s.guards:
 			check(lv.reach[lv.idx(g.pos)] >= 0, "guard reachable %d" % i)
@@ -52,6 +55,38 @@ func _gen(shard: int) -> void:
 			check(not s.need_intel or Story.floor_info(n, i).has("file"), "floor %d names its file" % n)
 			check(g.pos.distance_to(lv.start) > 5.0, "guard not on spawn %d (%.1f)" % [i, g.pos.distance_to(lv.start)])
 	print("60 floors, avg %.1f areas, %.0f ms each" % [rooms / 60.0, (Time.get_ticks_msec() - t0) / 60.0])
+
+
+## Lifts stand clear, and plants stand where somebody would put one.
+func _rooms(lv: Level, i: int) -> void:
+	check(lv.lifts.size() == 2, "floor %d has two lifts" % i)
+	for l in lv.lifts:
+		check(l.doorway.size() == 3, "lift doorway is three cells wide %d" % i)
+		var front: Vector2i = l.cell + l.out * 4
+		check(lv.nav[lv._ci(front)] == 1 and lv.reach[lv._ci(front)] >= 0, "you can walk out of the lift %d" % i)
+		for c: Vector2i in lv.cab:
+			check(not lv.ways.has(c) and lv.type[lv._ci(c)] in [Level.CAB, Level.FLOOR], "nothing else stands in a lift %d" % i)
+	for f in lv.furniture:
+		if f.kind != "plant":
+			continue
+		var c: Vector2i = f.rect.position
+		var a: Dictionary = lv.areas[f.area]
+		var walls := 0
+		var free := 99
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
+			var run := 0
+			for s: int in [-1, 1]:
+				var q := c + d * s
+				walls += int(lv.shell(q) or lv.type[lv._ci(q)] in [Level.WALL, Level.DRY, Level.GLASS])
+				while lv.type[lv._ci(q)] == Level.FLOOR:
+					run += 1
+					q += d * s
+			if walls > 0:
+				free = mini(free, maxi(run, 0)) if a.corridor else free
+		check(walls > 0, "floor %d: a plant stands against a wall, not in the open at %s" % [i, c])
+		check(not a.corridor or free >= 4, "floor %d: a plant leaves 2 m of hallway clear at %s (%d)" % [i, c, free])
+		for w: Vector2i in lv.ways:
+			check(Vector2(w - c).length() >= 3.0, "floor %d: a plant keeps out of a doorway at %s" % [i, c])
 
 
 ## Measures every place where walls meet: nothing may overlap, stick out, leave a gap or go unfinished.
@@ -482,6 +517,113 @@ func _fighting() -> void:
 	check(not s.guards[0].alive and (not back.alive or back.reel > 0.0), "a heavy barrel shoots through the first body")
 
 
+## The guns guards are given, what each does in either pair of hands, and bringing them up in the lift.
+func _arsenal() -> void:
+	# Every gun can be modelled, held, heard and drawn
+	for k: String in Sim.WEAPONS:
+		check(FileAccess.file_exists("res://models/gun_%s.bin" % k) and Figure.HOLD.has(k) and ResourceLoader.exists("res://ui/gun_%s.png" % k), "%s has a model, a way to hold it and a picture" % k)
+		if k == "bat":
+			continue
+		check(Sound.REPORTS.has(k) or k in ["beretta", "1911", "tec9"], "%s has a sound" % k)
+		if Figure.HOLD[k].support > 0.0:
+			check(Figure.HOLD[k].has("well"), "%s can be reloaded by hand" % k)
+	# Who gets what
+	var seen := {}
+	var kinds := {"pistol": 0, "shell": 0, "rifle": 0}
+	for n in range(1, 11):
+		var least := 9
+		for i in 6:
+			var s := Sim.new(Level.generate(300 + n * 10 + i, n), n, {}, i)
+			var here := {}
+			for g in s.guards:
+				if g.type == "target":
+					check(g.gun == "" and not g.armed, "the target is unarmed")
+					continue
+				check(Sim.ISSUE[g.type].has(g.gun) and n >= Sim.ISSUE[g.type][g.gun][0], "a %s on floor %d is given a %s" % [g.type, n, g.gun])
+				check(g.ammo > 0 and g.pocket == Sim.WEAPONS[g.gun].ammo, "and rounds that fit it")
+				here[g.gun] = here.get(g.gun, 0) + 1
+				seen[g.gun] = seen.get(g.gun, 0) + 1
+				kinds[Sim.WEAPONS[g.gun].ammo] += 1
+			least = mini(least, here.size())
+			var again := Sim.new(Level.generate(300 + n * 10 + i, n), n, {}, i)
+			check(again.guards.map(func(g: Sim.Guard) -> String: return g.gun) == s.guards.map(func(g: Sim.Guard) -> String: return g.gun), "retrying a floor finds the same guns on it")
+		check(least >= (2 if n == 1 else 3), "floor %d always has a mix of guns (%d kinds at least)" % [n, least])
+	for k: String in Sim.WEAPONS:
+		check(seen.has(k) or k in ["beretta", "1911", "tec9", "bat"], "somebody carries the %s" % k)
+	print("guns on 60 floors: ", seen)
+	# In a guard's hands
+	for k: String in seen:
+		var s := _arena("guard", Vector2(13, 10), PI)
+		s._give(s.guards[0], k, s.rng)
+		s._enter_combat(s.guards[0], false)
+		s.player.safe = 99.0
+		var shots := 0
+		var fired := 0
+		for i in 180:
+			s.update(1.0 / 60.0, _with({"aim": Vector2(2, 2)}))
+			for e in s.events:
+				if e.t == "shot":
+					shots += 1
+					check(e.kind == k, "a shot says which gun it came from")
+			s.events.clear()
+			fired = maxi(fired, s.bullets.size())
+		check(shots >= 1 and fired >= int(Sim.foe(k, "pellets")), "a guard with a %s fires it (%d shots in 3 s)" % [k, shots])
+		s._disarm(s.guards[0], Vector2.RIGHT)
+		check(s.items[-1].arm.kind == k and s.items[-1].arm.mag > 0 and s.items[-1].arm.size == Sim.WEAPONS[k].mag, "and drops it loaded")
+	var near := []
+	for k: String in ["aug", "sawn"]:
+		var s := _arena("guard", Vector2(17, 10), PI)
+		s._give(s.guards[0], k, s.rng)
+		s._enter_combat(s.guards[0], false)
+		s.player.safe = 99.0
+		_run(s, 4.0, {"aim": Vector2(2, 2)})
+		near.append(s.guards[0].pos.distance_to(s.player.pos))
+	check(near[0] > near[1] + 2.0, "rifles keep their distance and shotguns close in (%.1f and %.1f m)" % near)
+	# In yours
+	for k: String in seen:
+		var w: Dictionary = Sim.WEAPONS[k]
+		var s := _arena("guard", Vector2(17, 17), 0.0)
+		s.player.slots[0] = Sim.Arm.make(k, w.mag, w.mag)
+		s.player.spare[w.ammo] = 100
+		_run(s, 0.05, {"aim": Vector2(18, 10)}, {"fire": true})
+		check(s.player.mag == w.mag - 1 and s.bullets.size() == w.get("pellets", 1), "%s fires one round" % k)
+		_run(s, 0.8, {"aim": Vector2(18, 10), "fire_held": true})
+		check((s.player.mag < w.mag - 2) == w.get("auto", false), "%s is %s" % [k, "automatic" if w.get("auto", false) else "one shot a click"])
+		_run(s, float(w.reload) + 0.1, {"aim": Vector2(18, 10)}, {"reload": true})
+		check(s.player.mag == w.mag and s.player.spare[w.ammo] < 100, "%s reloads" % k)
+	var s := _arena("guard", Vector2(11, 10), 0.0)
+	var back := s._spawn("guard", 0)
+	back.pos = Vector2(13, 10)
+	s.player.slots[0] = Sim.Arm.make("ak", 30, 30)
+	_run(s, 0.8, {"ads": true})
+	_run(s, 0.4, {"ads": true}, {"fire": true})
+	check(not s.guards[0].alive and (not back.alive or back.reel > 0.0), "a rifle shoots through the first body")
+	s = _close("guard", 3.0)
+	s.guards[0].armed = false
+	s.guards[0].ang = PI
+	s._lay(Sim.Arm.make("striker", 0, 12), Vector2(12, 11), Vector2(12, 11.2), 0.1)
+	_run(s, 2.5, {"aim": Vector2(2, 2)})
+	check(s.guards[0].gun == "striker" and s.guards[0].armed, "a guard uses whatever gun they pick up")
+	# Up in the lift
+	var lv := s.level
+	s = Sim.new(lv, 1, {"mag": 1}, 3)
+	check(s.baggage() == {"slots": ["beretta", ""], "hand": 0}, "a run starts with your own gun and a free hand")
+	s.player.slots[1] = Sim.Arm.make("ak", 3, 30)
+	s.player.hand = 1
+	s.player.mag = 1
+	s = Sim.new(lv, 2, {"mag": 1}, 4, "beretta", s.baggage())
+	check(s.player.kind() == "ak" and s.player.mag == 30 and s.player.slots[0].kind == "beretta" and s.player.slots[0].mag == 18, "both guns come up to the next floor with a full magazine each")
+	check(s.items.is_empty() and s.player.spare == {"pistol": 0, "shell": 0, "rifle": 0}, "loose rounds don't")
+	s.player.slots[0] = Sim.Arm.make("spas", 8, 8)
+	s = Sim.new(lv, 3, {"mag": 1, "spare": 1}, 5, "beretta", s.baggage())
+	check(s.player.slots[0].kind == "spas" and s.player.slots[1].kind == "ak" and s.items.size() == 1 and s.items[0].arm.kind == "beretta" and s.items[0].arm.mag == 18, "with two others in hand, your own is waiting in the lift")
+	check(s.item_near() == s.items[0] and s.player.spare.pistol == 18, "within reach, with its spare magazine")
+	_run(s, 0.4, {}, {"use": true})
+	check(s.player.kind() == "beretta" and s.items.size() == 1 and s.items[0].arm.kind == "ak", "and can be swapped for one of them")
+	s = Sim.new(lv, 3, {}, 5, "bat", {"slots": ["", "mp5"], "hand": 0})
+	check(s.player.slots[0].kind == "bat" and s.player.slots[1].kind == "mp5" and s.items.is_empty(), "a free hand gets your own weapon back")
+
+
 func _wall(s: Sim, x: int, t: int) -> void:
 	for z in range(1, 39):
 		s.level.type[z * 40 + x] = t
@@ -724,3 +866,144 @@ func _rules() -> void:
 		if l[2] == 1.0:
 			var ratio: float = doll.p[l[0]].distance_to(doll.p[l[1]]) / doll.rest[k]
 			check(ratio > 0.8 and ratio < 1.2, "bones keep their length %d (%.2f)" % [k, ratio])
+
+
+## How many shots from arm's length bring down a wall with this gun, for up to `most`.
+func _shots(gun: String, most := 60) -> int:
+	var s := _drywall()
+	s.player.slots[0] = Sim.Arm.make(gun, 99, 99)
+	for i in most:
+		s.player.mag = 99
+		s.player.fire_cd = 0.0
+		s.player.bloom = 0.0
+		_run(s, 0.12, {"aim": Vector2(14, 10.25), "ads": true}, {"fire": true})
+		if not s.level.gaps.is_empty():
+			return i + 1
+	return 999
+
+
+func _drywall(kind := Level.DRY) -> Sim:
+	var s := _arena("guard", Vector2(17, 17), 0.0)
+	s.level.wear.resize(1600)
+	_wall(s, 20, kind)
+	s.level._update_nav(Rect2i(0, 0, 40, 40))
+	s.level._setup_astar()
+	s.player.pos = Vector2(9.2, 10.25)
+	return s
+
+
+func _wreck() -> void:
+	var need := {}
+	for gun: String in Sim.WEAPONS:
+		if gun != "bat":
+			need[gun] = _shots(gun)
+	print("shots to bring down drywall: ", need)
+	for gun: String in need:
+		check(need[gun] <= Sim.WEAPONS[gun].mag, "one magazine from the %s opens a wall (%d)" % [gun, need[gun]])
+	check(need.ak < need.m4 and need.m4 < need.beretta, "rifles open walls faster than pistols")
+	check(need.sawn <= 2 and need.heavy <= 3, "a shotgun opens one in a couple of shells")
+	# The hole can be walked through, seen through, and found by guards.
+	var s := _drywall()
+	check(s.level.cast(Vector2(9, 10.25), Vector2.RIGHT, 6.0, Level.SEE_OVER) < 2.0, "a whole wall blocks the view")
+	check(s.level.find_path(Vector2(5, 10), Vector2(15, 10)).is_empty(), "and the way")
+	var fell := s.level.batter(Vector2i(20, 20), 1.0)
+	check(fell.size() == 2, "a hole is two pieces wide (%d)" % fell.size())
+	check(s.level.cast(Vector2(9, 10.25), Vector2.RIGHT, 6.0, Level.SEE_OVER) >= 6.0, "you can see through the hole")
+	check(s.level.find_path(Vector2(5, 10), Vector2(15, 10)).size() > 0, "guards can come through the hole")
+	var mid := (s.level.center(fell[0]) + s.level.center(fell[1])) * 0.5
+	s.player.pos = Vector2(9.0, mid.y)
+	_run(s, 1.0, {"move": Vector2.RIGHT})
+	check(s.player.pos.x > 11.0, "you can walk through the hole (%.1f)" % s.player.pos.x)
+	# Brick and concrete don't come down.
+	s = _drywall(Level.WALL)
+	check(s.level.batter(Vector2i(20, 20), 9.0).is_empty() and s.level.type[20 * 40 + 20] == Level.WALL, "brick stands whatever you do")
+	# Hands, feet, a bat, and a dive.
+	s = _drywall()
+	s.player.slots[0] = null
+	for i in 9:
+		s.player.pos = Vector2(9.55, 10.25)
+		_run(s, 0.7, {"aim": Vector2(14, 10.25)}, {"fire": true})
+	check(not s.level.gaps.is_empty(), "you can kick a wall in")
+	s = _drywall()
+	s.player.slots[0] = Sim.Arm.make("bat", 0, 0)
+	var swings := 0
+	while s.level.gaps.is_empty() and swings < 9:
+		s.player.pos = Vector2(9.55, 10.25)
+		_run(s, 0.7, {"aim": Vector2(14, 10.25)}, {"fire": true})
+		swings += 1
+	check(swings <= 3, "a bat goes through in %d swings" % swings)
+	s = _drywall()
+	s.level.batter(Vector2i(20, 20), 0.5)
+	s.player.pos = Vector2(9.2, 10.25)
+	_run(s, 1.0, {"move": Vector2.RIGHT}, {"roll": true, "move": Vector2.RIGHT})
+	check(not s.level.gaps.is_empty() and s.player.pos.x > 10.6, "you can dive through a weakened wall (%.1f)" % s.player.pos.x)
+	s = _drywall()
+	_run(s, 1.0, {"move": Vector2.RIGHT}, {"roll": true, "move": Vector2.RIGHT})
+	check(s.level.gaps.is_empty(), "but not a sound one")
+	# Somebody kicked hard enough goes through it, and a gentle fall doesn't.
+	for hard: float in [16.0, 2.0]:
+		s = _drywall()
+		var f := Figure.new("guard")
+		root.add_child(f)
+		f.position = Vector3(9.3, 0, 10.25)
+		f.animate(0.016, Vector2.ZERO, 0.0)
+		var doll := f.collapse(s.level, Vector2.ZERO)
+		doll.strike(Vector3(9.3, 1.3, 10.25), Vector3.RIGHT, hard, 0.6, 1.0)
+		for i in 120:
+			doll.step(1.0 / 60.0)
+			for br in doll.breaks:
+				s.burst(br.cell, Vector2.RIGHT)
+		check(s.level.gaps.is_empty() == (hard < 10.0), "a body thrown at %.0f m/s %s a wall" % [hard, "breaks" if hard > 10.0 else "stops at"])
+	# On real floors: corners, door frames and anything solid hold, and every hole is wide enough.
+	for i in 12:
+		var lv := Level.generate(300 + i * 17, 1 + i % 9)
+		var tried := 0
+		for k in lv.type.size():
+			var c := Vector2i(k % lv.W, k / lv.W)
+			if lv.type[k] != Level.DRY or k % 7 != i % 7:
+				continue
+			var can := lv.breakable(c)
+			var down := lv.batter(c, 1.0)
+			tried += 1
+			check(can == not down.is_empty(), "floor %d: breakable tells the truth at %s" % [i, c])
+			for q in down:
+				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					check(not lv.ways.has(q + d), "floor %d: a door frame stands at %s" % [i, q])
+			if not down.is_empty():
+				var free := false
+				var clear := true                # nothing standing in front of it, on either side
+				for q in down:
+					free = free or lv.nav[lv._ci(q)] == 1
+					for z in range(-2, 3):
+						for x in range(-2, 3):
+							var o: int = lv.type[lv._ci(q + Vector2i(x, z))] if lv._inside(q + Vector2i(x, z)) else Level.WALL
+							var in_line: bool = (z if down[0].x != down[1].x else x) == 0 if down.size() > 1 else false
+							clear = clear and (in_line or o == Level.FLOOR)
+				check(free or not clear, "floor %d: the hole at %s can be walked through" % [i, c])
+		check(tried > 3, "floor %d has drywall to break" % i)
+	# The lifts.
+	for i in 6:
+		var lv := Level.generate(900 + i * 41, 1 + i)
+		s = Sim.new(lv, 1 + i, {}, i)
+		for g in s.guards:
+			g.held = true
+			g.pos = Vector2(-50, -50)
+		check(lv.lifts[0].shut and lv.lifts[1].shut, "both lifts start shut")
+		var inp := IDLE.duplicate()
+		inp.move = Vector2(lv.lifts[0].out)
+		inp.aim = s.player.pos + inp.move * 4.0
+		for k in 90:
+			s.update(1.0 / 60.0, inp)
+		check(s.player.pos.distance_to(lv.start) > 1.6 and not lv.lifts[0].shut, "the doors open and let you out %d" % i)
+		check(lv.lifts[1].shut, "the lift out waits for the job")
+		s.need_kill = false
+		s.need_intel = false
+		inp.move = Vector2.ZERO
+		s.player.pos = lv.exit + Vector2(lv.lifts[1].out) * 2.0
+		for k in 60:
+			s.update(1.0 / 60.0, inp)
+		check(not lv.lifts[1].shut and not s.won, "then its doors open %d" % i)
+		inp.move = -Vector2(lv.lifts[1].out)
+		for k in 150:
+			s.update(1.0 / 60.0, inp)
+		check(s.won and lv.lifts[1].shut, "they shut behind you and the floor is over %d" % i)

@@ -22,6 +22,11 @@ var glow := 1.0                   # light strip brightness
 var pulse := 1.0                  # how hard the strips follow the beat
 var rng := RandomNumberGenerator.new()
 var skins := {}                   # wall finish key -> Material, added by decor.gd
+var sets := {}                    # material key -> the MultiMesh its batch became, for pieces that change later
+var art_mat: ShaderMaterial       # what pictures are painted with
+var wreck: Wreckage               # walls coming apart
+var cars: Array[Elevator] = []    # the lift you came in, and the one you leave by
+const LED_SPARE := 64
 
 # base colour, roughness, metal, glow, surface mode (see shaders/surface.gdshader; -1 = plain)
 static var MATS := {
@@ -34,7 +39,9 @@ static var MATS := {
 	"book1": [Color("7a2323"), 0.7, 0.0, 0.0, -1], "book2": [Color("2a4050"), 0.7, 0.0, 0.0, -1], "book3": [Color("a08748"), 0.7, 0.0, 0.0, -1],
 	"box": [Color("8a6a44"), 0.9, 0.0, 0.0, 7], "paper": [Color("d8d4c8"), 0.9, 0.0, 0.0, -1],
 	"screen": [Color("5fb8c9"), 0.4, 0.0, 1.5, -1], "ledg": [Color("35e08a"), 0.4, 0.0, 3.0, -1], "ledb": [Color("3a7dff"), 0.4, 0.0, 3.0, -1],
-	"vend": [Color("ff5a3c"), 0.4, 0.0, 1.6, -1], "amber": [Color("ffb45e"), 0.4, 0.0, 2.2, -1],
+	"vend": [Color("ff5a3c"), 0.4, 0.0, 1.6, -1], "amber": [Color("ffb45e"), 0.4, 0.0, 2.2, -1], "stud": [Color("9aa3a8"), 0.34, 0.6, 0.0, 6],
+	"shaft": [Color("5c5954"), 0.85, 0.0, 0.0, 2], "lift_skin": [Color("8f8a80"), 0.26, 0.75, 0.0, 6], "lift_floor": [Color("1d1b1f"), 0.42, 0.0, 0.0, 0],
+	"mirror": [Color("34373c"), 0.40, 0.45, 0.0, -1],
 }
 
 
@@ -42,9 +49,12 @@ static var MATS := {
 const TOPS := {"dry": [Color("d8d2c2"), 9], "brick": [Color("8a402c"), 1], "conc": [Color("8a867e"), 10]}
 
 
-func build(l: Level) -> void:
+func build(l: Level, floor_no := 1) -> void:
 	level = l
 	masonry = Masonry.new(l)
+	wreck = Wreckage.new()
+	add_child(wreck)
+	wreck.setup(self)
 	rng.seed = l.W * 31 + l.areas.size() * 7
 	led = StandardMaterial3D.new()
 	led.emission_enabled = true
@@ -55,7 +65,7 @@ func build(l: Level) -> void:
 	for f in l.furniture:
 		_furniture(f)
 	Decor.new(self, l.W * 97 + l.H * 13 + l.areas.size()).build()
-	_pads()
+	_pads(floor_no)
 	_lights()
 	_city()
 	_flush()
@@ -103,19 +113,24 @@ func _flush() -> void:
 	for key: String in batches:
 		var name_key := key
 		var mesh: Mesh = BoxMesh.new()
-		if not MATS.has(key) and key != "led" and not skins.has(key):
+		if not MATS.has(key) and not key in ["led", "hollow"] and not skins.has(key):
 			mesh = cyl if key[0] == "c" else ball
 			name_key = key.substr(1)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = mesh
-		mm.instance_count = batches[key].size()
-		for i in mm.instance_count:
+		mm.instance_count = batches[key].size() + (LED_SPARE if key == "led" else 0)
+		mm.visible_instance_count = batches[key].size()
+		for i in batches[key].size():
 			mm.set_instance_transform(i, batches[key][i])
+		sets[key] = mm
 		var n := MultiMeshInstance3D.new()
 		n.multimesh = mm
-		if name_key == "led":
+		if name_key == "hollow":
+			n.material_override = wreck.inside
+		elif name_key == "led":
 			n.material_override = led
+			n.custom_aabb = AABB(Vector3.ZERO, Vector3(level.W * Level.CELL, 1.0, level.H * Level.CELL))
 			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif skins.has(name_key):
 			n.material_override = skins[name_key]
@@ -140,6 +155,7 @@ func _flush() -> void:
 		m.shader = load("res://shaders/wall_top.gdshader")
 		m.set_shader_parameter("tint", TOPS[kind][0])
 		m.set_shader_parameter("mode", TOPS[kind][1])
+		wreck.wire(m)
 		n.material_override = m
 		add_child(n)
 	tops.clear()
@@ -265,7 +281,9 @@ func _walls() -> void:
 		# The body is set back by the finish that covers it, and runs on into the joints at either end.
 		var a: float = w.from - (0.0 if w.shut[0] else 0.06)
 		var b: float = w.to + (0.0 if w.shut[1] else 0.06)
-		_box("core", _at(w.axis, (a + b) * 0.5, HT * 0.5, w.mid), _size(w.axis, b - a, HT, (w.half - deep) * 2.0))
+		_box("hollow" if w.kind == "dry" else "core", _at(w.axis, (a + b) * 0.5, HT * 0.5, w.mid), _size(w.axis, b - a, HT, (w.half - deep) * 2.0))
+		if w.kind == "dry":
+			wreck.frame(w)
 		var ends := [0.0 if w.shut[1] else 9.0, 0.0 if w.shut[0] else 9.0]
 		_top(w.kind, _at(w.axis, mid, HT + 0.015, w.mid), _size(w.axis, long, 0.03, (w.half + LIP) * 2.0), Color(ends[0], 0, ends[1], 0) if w.axis == 0 else Color(0, ends[0], 0, ends[1]))
 	for q in masonry.joints:
@@ -341,6 +359,7 @@ func _led_strips() -> void:
 						var out := 1.0 if side == 0 else -1.0
 						var at := (edge + 0.5) * Level.CELL + out * (masonry.half(Masonry.cell(axis, from, edge), axis) + 0.018)
 						_box("led", _at(axis, (reach.x + reach.y) * 0.5, 0.05, at), _size(axis, reach.y - reach.x, 0.05, 0.035))
+						wreck.strip(axis, at, reach.x, reach.y)
 						from = -1
 
 
@@ -361,21 +380,15 @@ func _doors() -> void:
 		door_nodes.append(leaves)
 
 
-func _pads() -> void:
+func _pads(floor_no: int) -> void:
 	pad_mat = StandardMaterial3D.new()
 	pad_mat.emission_enabled = true
 	pad_mat.albedo_color = Color.BLACK
-	for p: Vector2 in [level.start, level.exit]:
-		_box("steel", Vector3(p.x, 0.01, p.y), Vector3(2.0, 0.03, 2.0))
-		var m: Material = pad_mat if p == level.exit else Models.plain(Color("8fa3ad"), 0.4, 0.0, 0.5)
-		for k in 4:
-			var n := MeshInstance3D.new()
-			var b := BoxMesh.new()
-			b.size = Vector3(2.0, 0.05, 0.06) if k < 2 else Vector3(0.06, 0.05, 2.0)
-			n.mesh = b
-			n.material_override = m
-			n.position = Vector3(p.x, 0.03, p.y) + [Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)][k]
-			add_child(n)
+	for i in level.lifts.size():
+		var car := Elevator.new()
+		add_child(car)
+		car.setup(self, level.lifts[i], floor_no + i, pad_mat if i == 1 else Models.plain(Color("ffdca8"), 0.4, 0.0, 1.6))
+		cars.append(car)
 
 
 ## Only placed here. Brightness, shadows and the rest are set by lighting.gd.
@@ -580,5 +593,8 @@ func sync(dt: float, tension: int, beat: float, exit_open: bool) -> void:
 	led_color = led_color.lerp(want, 1.0 - exp(-5.0 * dt))
 	led.emission = led_color
 	led.emission_energy_multiplier = (1.1 + 2.6 * beat * pulse) * (1.0 + tension * 0.5) * glow
+	wreck.sync(dt)
+	for car in cars:
+		car.slide()
 	pad_mat.emission = Color("e8b85c") if exit_open else Color("5a1420")
 	pad_mat.emission_energy_multiplier = (2.0 + 3.0 * beat) if exit_open else 0.8

@@ -72,7 +72,7 @@ void vertex() {
 	bool ortho = PROJECTION_MATRIX[3][3] > 0.5;
 	vec3 to_eye = ortho ? vec3(0.0, 0.0, 1.0) : normalize(-v);
 	vec3 side = normalize(cross(tang, to_eye) + vec3(1e-6, 0.0, 0.0));
-	float px = 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y) * (ortho ? 1.0 : -v.z);
+	float px = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y) * (ortho ? 1.0 : -v.z);
 	// Far away fewer strands are drawn, and each has to cover more scalp.
 	float full = width * body * clamp(pow(width / 0.0002, 0.45), 1.0, 2.2);
 	float w = max(full * (1.0 - 0.70 * smoothstep(0.60, 1.0, along)), min(px * 0.95, 0.006));

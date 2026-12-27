@@ -222,6 +222,9 @@ func _solid(x: float, y: float, z: float, v: Vector3) -> bool:
 	if t == Level.GLASS and Vector2(v.x, v.z).length() / H > 3.0:
 		breaks.append({"cell": Vector2i(cx, cz), "pos": Vector3(x, y, z), "dir": v / H})
 		return false
+	if t == Level.DRY and Vector2(v.x, v.z).length() / H > (4.5 if level.wear.size() > i and level.wear[i] > 0.3 else 7.5) and level.breakable(Vector2i(cx, cz)):
+		breaks.append({"cell": Vector2i(cx, cz), "pos": Vector3(x, y, z), "dir": v / H})
+		return false
 	if level.door_at[i] >= 0 and level.doors[level.door_at[i]].open < 0.45:
 		return y < 2.1
 	return y < Level.TOP[t]

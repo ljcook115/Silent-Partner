@@ -3,6 +3,7 @@ shader_type spatial;
 // opening to the next piece is on every side (INSTANCE_CUSTOM: +x, +z, -x, -z, or 0 where the wall ends), and
 // measures its distance to the true outline from that.
 // mode: 1 brick, 9 drywall, 10 reinforced concrete
+#include "damage.gdshaderinc"
 uniform int mode = 1;
 uniform vec3 tint : source_color = vec3(0.3);
 varying vec3 wp;
@@ -52,6 +53,12 @@ void vertex() {
 float side(float to, float t, float gap) { return max(to, max(0.0, gap - abs(t))); }
 
 void fragment() {
+	float hurt = 0.0, gone = -1.0;
+	if (mode == 9) {
+		hurt = texture(damage, wp.xz / extent).r;
+		gone = missing(hurt, wp);
+		if (gone > 0.0) discard;
+	}
 	vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
 	float edge = min(min(side(half_size.x - lp.x, lp.y, open.x), side(half_size.y - lp.y, lp.x, open.y)),
 		min(side(half_size.x + lp.x, lp.y, open.z), side(half_size.y + lp.y, lp.x, open.w)));
@@ -96,6 +103,12 @@ void fragment() {
 		c = mix(c, vec3(0.42, 0.20, 0.09), 1.0 - smoothstep(0.018, 0.021, bar));
 		h = chip * 0.002;
 		r = 0.88;
+	}
+	if (hurt > 0.02) {
+		vec2 crack = chunk(on_wall(wp) * 6.5 + vec2(0.0, (runs_z ? lp.x : lp.y) * 6.5));
+		float line = (1.0 - smoothstep(0.02, 0.07, crack.x)) * smoothstep(0.12, 0.5, hurt);
+		c = mix(c, vec3(0.03), line * 0.85);
+		c = mix(c, vec3(0.62, 0.60, 0.55), smoothstep(-0.10, -0.03, gone) * 0.8);
 	}
 	ALBEDO = c;
 	ROUGHNESS = r;

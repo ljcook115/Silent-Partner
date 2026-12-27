@@ -1,6 +1,7 @@
 extends SceneTree
 ## Records what the game really puts out and checks the balance. Add --audio-driver Dummy to run it silently:
-##   godot --path . --headless --audio-driver Dummy --script tests/sound.gd
+##   godot --path . --headless --audio-driver Dummy --script tests/sound.gd [-- mix | -- guns]
+## It runs in real time. The two halves, the mix and how the guns compare, can run at once.
 ## Loudness here is a plain average in dB, enough to compare one moment with another.
 
 var sound: Sound
@@ -48,6 +49,12 @@ func _setup() -> void:
 		plan.append(["gun at %d m" % d, 1.0, 0.3, sound.at.bind("gun", Vector2(30 + d, 20), 4.0, 0.0)])
 	plan.append(["step", 0.8, 0.2, sound.at.bind("step1", Vector2(30, 20), 0.0, 0.0)])
 	plan.append(["quiet step", 0.8, 0.2, sound.at.bind("step1", Vector2(30, 20), -9.0, 0.0)])
+	var half := "".join(OS.get_cmdline_user_args())
+	if half == "guns":
+		plan = []
+	if half != "mix":
+		for g: String in Sound.REPORTS:
+			plan.append(["solo foe " + g, 0.9, 0.3, sound.report.bind(g, Vector2(35, 20), 4.0)])
 
 
 static func db(a: PackedVector2Array) -> float:
@@ -148,7 +155,19 @@ func _music() -> void:
 	check(sound.current == "fifth" and sound.mode == "calm", "the last call and floor 11 share one unbroken track")
 
 
+## Every gun without a silencer is about as loud as the next, whoever fires it.
+func _reports() -> void:
+	for g: String in Sound.REPORTS:
+		var off: float = got["solo foe " + g][0] - got["solo foe guard"][0]
+		check(off > -4.5 and off < 4.5, "%s is %.1f dB from the service pistol" % [g, off])
+
+
 func _done() -> bool:
+	if got.has("solo foe guard"):
+		_reports()
+	if not got.has("calm"):
+		print("sound RESULT: ", "ALL PASS" if fails == 0 else "%d FAILED" % fails)
+		return true
 	var top := -99.0
 	for k: String in got:
 		top = maxf(top, got[k][1])

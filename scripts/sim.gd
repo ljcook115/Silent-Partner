@@ -5,31 +5,69 @@ extends RefCounted
 enum { PATROL, SUSPECT, INVESTIGATE, SEARCH, COMBAT, FLEE }
 
 # poise: how much of a beating someone takes before a strike leaves them reeling
+# steady: how wide they shoot, on top of whatever the gun in their hands does
 const TYPES := {
-	"guard":  {"walk": 1.5, "run": 3.4, "fov": 1.75, "sight": 11.0, "react": 0.60, "cd": 0.70, "spread": 0.115, "sharp": 1.0, "burst": 1, "poise": 1},
-	"heavy":  {"walk": 1.2, "run": 2.7, "fov": 1.55, "sight": 10.0, "react": 0.75, "cd": 1.35, "spread": 0.17,  "sharp": 0.9, "burst": 1, "poise": 4},
-	"elite":  {"walk": 1.7, "run": 4.0, "fov": 2.0,  "sight": 13.0, "react": 0.45, "cd": 1.05, "spread": 0.10,  "sharp": 1.3, "burst": 3, "poise": 2},
-	"target": {"walk": 1.2, "run": 3.5, "fov": 1.6,  "sight": 8.0,  "react": 0.8,  "cd": 9.0,  "spread": 0.2,   "sharp": 0.7, "burst": 1, "poise": 1},
+	"guard":  {"walk": 1.5, "run": 3.4, "fov": 1.75, "sight": 11.0, "react": 0.60, "steady": 1.0,  "sharp": 1.0, "poise": 1},
+	"heavy":  {"walk": 1.2, "run": 2.7, "fov": 1.55, "sight": 10.0, "react": 0.75, "steady": 1.15, "sharp": 0.9, "poise": 4},
+	"elite":  {"walk": 1.7, "run": 4.0, "fov": 2.0,  "sight": 13.0, "react": 0.45, "steady": 0.85, "sharp": 1.3, "poise": 2},
+	"target": {"walk": 1.2, "run": 3.5, "fov": 1.6,  "sight": 8.0,  "react": 0.8,  "steady": 2.0,  "sharp": 0.7, "poise": 1},
 }
 
 ## Everything you can hold. mag: rounds, cd: seconds between shots, cone: how wide it shoots, kick: spread added
-## by each shot, loud: how far off guards hear it in metres, stop: how long a limb hit leaves someone reeling.
+## by each shot, loud: how far off guards hear it in metres, stop: how long a limb hit leaves someone reeling,
+## through: bodies a bullet carries on past, pellets and fan: how many a shell holds and the angle they cover.
+## foe: how a guard uses it, see FOE. wreck: how much of a piece of drywall one bullet or pellet takes out. At 1 it
+## comes down, see Level.batter.
 const WEAPONS := {
-	"beretta": {"name": "Beretta 92", "ammo": "pistol", "mag": 12, "cd": 0.17, "cone": 1.0, "kick": 0.022, "loud": 6.0, "reload": 1.15, "stop": 1.0},
-	"1911": {"name": "1911", "ammo": "pistol", "mag": 8, "cd": 0.22, "cone": 0.85, "kick": 0.028, "loud": 6.0, "reload": 1.05, "stop": 1.5},
-	"tec9": {"name": "TEC-9", "ammo": "pistol", "mag": 20, "cd": 0.09, "cone": 1.7, "kick": 0.014, "loud": 7.0, "reload": 1.4, "stop": 0.9, "auto": true},
-	"guard": {"name": "Service pistol", "ammo": "pistol", "mag": 10, "cd": 0.19, "cone": 1.15, "kick": 0.024, "loud": 15.0, "reload": 1.15, "stop": 1.0},
-	"elite": {"name": "Submachine gun", "ammo": "pistol", "mag": 24, "cd": 0.075, "cone": 1.5, "kick": 0.012, "loud": 15.0, "reload": 1.4, "stop": 0.9, "auto": true},
-	"heavy": {"name": "Shotgun", "ammo": "shell", "mag": 5, "cd": 0.70, "cone": 1.0, "kick": 0.05, "loud": 18.0, "reload": 1.7, "stop": 1.6, "pellets": 6},
-	"bat": {"name": "Baseball bat", "melee": true, "loud": 4.5, "swing": 0.46, "reach": 1.8},
+	"beretta": {"name": "Beretta 92", "ammo": "pistol", "mag": 12, "cd": 0.17, "cone": 1.0, "kick": 0.022, "loud": 6.0, "wreck": 0.1, "reload": 1.15, "stop": 1.0},
+	"1911": {"name": "1911", "ammo": "pistol", "mag": 8, "cd": 0.22, "cone": 0.85, "kick": 0.028, "loud": 6.0, "wreck": 0.14, "reload": 1.05, "stop": 1.5},
+	"tec9": {"name": "TEC-9", "ammo": "pistol", "mag": 20, "cd": 0.09, "cone": 1.7, "kick": 0.014, "loud": 7.0, "wreck": 0.075, "reload": 1.4, "stop": 0.9, "auto": true,
+		"foe": {"cd": 1.0, "burst": 3, "gap": 0.09, "spread": 0.16}},
+	"guard": {"name": "Service pistol", "ammo": "pistol", "mag": 10, "cd": 0.19, "cone": 1.15, "kick": 0.024, "loud": 15.0, "wreck": 0.1, "reload": 1.15, "stop": 1.0},
+	# Submachine guns: pistol rounds, quick to swing round and wide of the mark further off
+	"elite": {"name": "Boardroom SMG", "ammo": "pistol", "mag": 24, "cd": 0.075, "cone": 1.5, "kick": 0.012, "loud": 15.0, "wreck": 0.085, "reload": 1.4, "stop": 0.9, "auto": true,
+		"foe": {"cd": 1.05, "burst": 3, "gap": 0.09, "spread": 0.118}},
+	"mp5": {"name": "MP5", "ammo": "pistol", "mag": 30, "cd": 0.085, "cone": 1.15, "kick": 0.010, "loud": 14.0, "wreck": 0.085, "reload": 1.35, "stop": 0.9, "auto": true,
+		"foe": {"cd": 1.05, "burst": 3, "gap": 0.09, "spread": 0.115}},
+	"uzi": {"name": "Uzi", "ammo": "pistol", "mag": 32, "cd": 0.062, "cone": 1.9, "kick": 0.013, "loud": 15.0, "wreck": 0.08, "reload": 1.25, "stop": 0.85, "auto": true,
+		"foe": {"cd": 1.35, "burst": 6, "gap": 0.07, "spread": 0.20, "far": 6.5}},
+	"p90": {"name": "P90", "ammo": "pistol", "mag": 50, "cd": 0.068, "cone": 1.35, "kick": 0.009, "loud": 14.0, "wreck": 0.075, "reload": 1.9, "stop": 0.8, "auto": true,
+		"foe": {"cd": 1.25, "burst": 5, "gap": 0.075, "spread": 0.15}},
+	# Assault rifles: their own ammunition, straight, loud, and one body doesn't stop the bullet
+	"m4": {"name": "M4 carbine", "ammo": "rifle", "mag": 30, "cd": 0.085, "cone": 0.80, "kick": 0.014, "loud": 18.0, "wreck": 0.17, "reload": 1.5, "stop": 1.3, "auto": true, "through": 1,
+		"foe": {"cd": 1.20, "burst": 3, "gap": 0.085, "spread": 0.105, "speed": 25.0, "near": 4.5, "far": 10.0}},
+	"ak": {"name": "AK-47", "ammo": "rifle", "mag": 30, "cd": 0.105, "cone": 1.05, "kick": 0.022, "loud": 20.0, "wreck": 0.24, "reload": 1.7, "stop": 1.6, "auto": true, "through": 1,
+		"foe": {"cd": 1.30, "burst": 4, "gap": 0.11, "spread": 0.14, "speed": 25.0, "near": 4.0, "far": 9.0}},
+	"aug": {"name": "AUG", "ammo": "rifle", "mag": 30, "cd": 0.092, "cone": 0.62, "kick": 0.013, "loud": 18.0, "wreck": 0.17, "reload": 1.8, "stop": 1.2, "auto": true, "through": 1,
+		"foe": {"cd": 1.35, "burst": 3, "gap": 0.09, "spread": 0.09, "speed": 26.0, "near": 5.0, "far": 11.0}},
+	# Shotguns: whoever has one comes looking for you
+	"heavy": {"name": "Pump shotgun", "ammo": "shell", "mag": 5, "cd": 0.70, "cone": 1.0, "kick": 0.05, "loud": 18.0, "wreck": 0.15, "reload": 1.7, "stop": 1.6, "pellets": 6, "fan": 0.20,
+		"foe": {"cd": 1.35, "spread": 0.148, "pellets": 4}},
+	"sawn": {"name": "Sawn-off", "ammo": "shell", "mag": 2, "cd": 0.22, "cone": 1.1, "kick": 0.08, "loud": 19.0, "wreck": 0.17, "reload": 1.3, "stop": 1.8, "pellets": 10, "fan": 0.44,
+		"foe": {"cd": 1.80, "spread": 0.26, "pellets": 6, "near": 2.2, "far": 4.5}},
+	"spas": {"name": "SPAS-12", "ammo": "shell", "mag": 8, "cd": 0.34, "cone": 0.9, "kick": 0.05, "loud": 19.0, "wreck": 0.14, "reload": 2.0, "stop": 1.6, "pellets": 6, "fan": 0.18,
+		"foe": {"cd": 1.05, "spread": 0.15, "pellets": 3, "near": 2.6, "far": 6.0}},
+	"striker": {"name": "Striker", "ammo": "shell", "mag": 12, "cd": 0.36, "cone": 1.2, "kick": 0.045, "loud": 19.0, "wreck": 0.12, "reload": 2.6, "stop": 1.4, "pellets": 5, "fan": 0.28, "auto": true,
+		"foe": {"cd": 1.70, "burst": 2, "gap": 0.34, "spread": 0.18, "pellets": 3, "near": 2.6, "far": 6.0}},
+	"bat": {"name": "Baseball bat", "melee": true, "loud": 4.5, "wreck": 0.5, "swing": 0.46, "reach": 1.8},
+}
+## How a guard shoots unless their gun says otherwise. cd: seconds between bursts, burst: shots in one, gap: seconds
+## between those, spread: how wide, speed: metres a second. They try to stay between near and far metres from you.
+const FOE := {"cd": 0.70, "burst": 1, "gap": 0.09, "spread": 0.115, "pellets": 1, "speed": 21.0, "near": 3.0, "far": 7.5}
+
+## Who is given what: gun -> [first floor, how often]. The one they are named after is what they fall back on.
+const ISSUE := {
+	"guard": {"guard": [1, 6.0], "uzi": [1, 1.6], "sawn": [1, 1.4], "mp5": [1, 1.6], "heavy": [2, 1.0], "ak": [2, 1.8], "m4": [3, 2.0], "aug": [4, 1.0], "p90": [5, 1.2], "spas": [6, 1.0]},
+	"heavy": {"heavy": [1, 3.0], "spas": [1, 2.4], "ak": [4, 1.2], "striker": [4, 2.4], "sawn": [4, 0.8]},
+	"elite": {"elite": [1, 2.4], "mp5": [1, 1.6], "p90": [1, 2.2], "aug": [4, 2.4], "m4": [4, 1.8]},
 }
 
 ## Unarmed strikes, thrown as a combo, and the finishers for someone who is already reeling.
 ## len: seconds, hit: share of that before it lands, dmg: poise it takes, shove: metres per second
 const STRIKES := {
-	"cross": {"len": 0.34, "hit": 0.42, "dmg": 1, "reach": 1.35, "shove": 1.2},
-	"elbow": {"len": 0.36, "hit": 0.44, "dmg": 1, "reach": 1.2, "shove": 1.6},
-	"teep": {"len": 0.50, "hit": 0.46, "dmg": 2, "reach": 1.55, "shove": 5.0},
+	"cross": {"len": 0.34, "hit": 0.42, "dmg": 1, "reach": 1.35, "shove": 1.2, "wreck": 0.12},
+	"elbow": {"len": 0.36, "hit": 0.44, "dmg": 1, "reach": 1.2, "shove": 1.6, "wreck": 0.14},
+	"teep": {"len": 0.50, "hit": 0.46, "dmg": 2, "reach": 1.55, "shove": 5.0, "wreck": 0.34},
 }
 const COMBO := ["cross", "elbow", "teep"]
 const FINISHERS := {
@@ -51,6 +89,8 @@ const SILENT := {
 ## find their aim again.
 const GRACE := 0.6
 const ROLL := 0.50                # seconds a dodge roll takes
+const WEAK := 0.45                # drywall this far gone gives way to somebody diving at it
+const FOE_WRECK := 0.6            # guards' bullets do this much of the damage yours would to a wall
 
 ## Between floors you take either an attachment for your own weapon or something about yourself.
 ## kind: gun, bat (only offered with that kind of weapon) or self
@@ -109,7 +149,7 @@ class Player:
 	var ang := 0.0
 	var slots: Array[Arm] = [null, null]
 	var hand := 0            # which slot is in use
-	var spare := {"pistol": 0, "shell": 0}
+	var spare := {"pistol": 0, "shell": 0, "rifle": 0}
 	var swap := 0.0          # bringing up the other weapon
 	var mag: int:            # rounds in the weapon in hand
 		get: return slots[hand].mag if slots[hand] else 0
@@ -217,7 +257,10 @@ class Guard:
 	var burst := 0
 	var fresh := true        # first shot of a fight goes wide
 	var leader: Guard = null
-	var ammo := 0
+	var gun := ""            # what they were given, or have picked up since
+	var taken: Arm = null    # that gun, if they picked it up
+	var ammo := 0            # loose rounds in their pockets
+	var pocket := ""         # and what those fit
 	var step := 0.0
 	var armed := true
 	var poise := 1
@@ -241,6 +284,8 @@ class Bullet:
 	var cell := Vector2i(-1, -1)
 	var low := false         # aimed at the floor in front of them: takes the legs
 	var stop := 1.0
+	var wreck := 0.1         # what it takes out of drywall
+	var gun := ""            # what fired it
 	var through := 0         # bodies it can still pass through
 	var struck := []
 
@@ -273,7 +318,8 @@ var aim_dist := 5.0
 var stats := {"kills": 0, "takedowns": 0, "finishers": 0, "shots": 0, "hits": 0, "spotted": 0, "bodies": 0}
 
 
-func _init(lv: Level, n: int, owned: Dictionary, seed_value: int, weapon := "beretta") -> void:
+## brought: what you carried into the lift on the last floor, from baggage().
+func _init(lv: Level, n: int, owned: Dictionary, seed_value: int, weapon := "beretta", brought := {}) -> void:
 	level = lv
 	own = weapon
 	floor_no = n
@@ -281,16 +327,47 @@ func _init(lv: Level, n: int, owned: Dictionary, seed_value: int, weapon := "ber
 	rng.seed = seed_value
 	var p := player
 	p.pos = level.start
-	p.ang = (level.center(level.areas[level.start_area].rect.get_center()) - p.pos).angle()
-	# One full magazine, and nothing in the other hand.
-	p.slots[0] = Arm.make(own, capacity(own), capacity(own))
-	if p.armed():
-		p.reserve = capacity(own) * perk("spare")
+	p.ang = Vector2(level.lifts[0].out).angle() if level.lifts else (level.center(level.areas[level.start_area].rect.get_center()) - p.pos).angle()
+	if level.lifts:
+		# You arrive behind shut doors, and the other lift isn't coming until the job is done.
+		for i in 2:
+			level.lifts[i].want = 1.0 - i
+			level.lifts[i].open = 0.0
+			level.slide(i, 0.0)
+	_unpack(brought)
+	if WEAPONS[own].has("ammo"):
+		p.spare[WEAPONS[own].ammo] = capacity(own) * perk("spare")
 	p.vest = perk("vest") > 0
 	p.coins = 3 + perk("coins") * 2
 	need_intel = n % 3 == 2 or n >= 6
 	need_kill = n % 3 != 2 or n >= 6
 	_populate()
+
+
+## Every gun you carry starts a floor with one full magazine. The first floor is your own and a free hand. After that
+## it is whatever you walked into the lift with, and your own is never lost: left behind, it is waiting in the lift.
+func _unpack(brought: Dictionary) -> void:
+	var p := player
+	var kinds: Array = brought.get("slots", [own, ""])
+	p.hand = brought.get("hand", 0)
+	for i in 2:
+		if kinds[i] != "":
+			p.slots[i] = Arm.make(kinds[i], capacity(kinds[i]), capacity(kinds[i]))
+	if not own in kinds:
+		var mine := Arm.make(own, capacity(own), capacity(own))
+		if "" in kinds:
+			p.slots[kinds.find("")] = mine
+		else:
+			var it := _lay(mine, p.pos, p.pos + Vector2.from_angle(p.ang + PI * 0.5) * 0.7, 0.1)
+			it.pos = it.to
+			it.t = 1.0
+	if p.slots[p.hand] == null:
+		p.hand = 1 - p.hand
+
+
+## What you have in your hands, to bring to the next floor.
+func baggage() -> Dictionary:
+	return {"slots": player.slots.map(func(a: Arm) -> String: return a.kind if a else ""), "hand": player.hand}
 
 
 func perk(key: String) -> int:
@@ -349,13 +426,45 @@ func _spawn(type: String, area: int) -> Guard:
 	g.ang = rng.randf() * TAU
 	g.strafe = 1.0 if rng.randf() < 0.5 else -1.0
 	g.poise = g.t.poise
-	g.armed = WEAPONS.has(type)
-	match type:
-		"guard": g.ammo = rng.randi_range(2, 4)
-		"elite": g.ammo = rng.randi_range(6, 9)
-		"heavy": g.ammo = rng.randi_range(1, 2)
+	_give(g, type if WEAPONS.has(type) else "", rng)
 	guards.append(g)
 	return g
+
+
+## Puts a gun in somebody's hands, and a few loose rounds for it in their pockets.
+func _give(g: Guard, gun: String, dice: RandomNumberGenerator) -> void:
+	g.gun = gun
+	g.armed = gun != ""
+	if g.armed:
+		var w: Dictionary = WEAPONS[gun]
+		g.pocket = w.ammo
+		g.ammo = dice.randi_range(1, 2) if w.ammo == "shell" else dice.randi_range(6, 9) if w.get("auto", false) else dice.randi_range(2, 4)
+
+
+## Hands out this floor's guns. Every one given out makes another the same less likely, so a floor always has a mix,
+## and there are fewer plain pistols the higher you go.
+func _issue() -> void:
+	var dice := RandomNumberGenerator.new()      # its own, so a floor's people stand where they always did
+	dice.seed = rng.seed + 7919
+	var out := {}
+	for g in guards:
+		if not ISSUE.has(g.type):
+			continue
+		var odds := {}
+		var sum := 0.0
+		for gun: String in ISSUE[g.type]:
+			var rule: Array = ISSUE[g.type][gun]
+			if floor_no >= rule[0]:
+				var plain := gun == "guard"
+				odds[gun] = rule[1] * pow(0.8 if plain else 0.45, out.get(gun, 0)) * (pow(0.88, floor_no - 1) if plain else 1.0)
+				sum += odds[gun]
+		var at := dice.randf() * sum
+		for gun: String in odds:
+			at -= odds[gun]
+			if at <= 0.0 or gun == odds.keys()[-1]:
+				_give(g, gun, dice)
+				out[gun] = out.get(gun, 0) + 1
+				break
 
 
 func _populate() -> void:
@@ -386,6 +495,7 @@ func _populate() -> void:
 			type = "elite"
 		var home: int = far[(i * 7 + rng.randi_range(0, 2)) % far.size()]
 		_give_route(_spawn(type, home), far)
+	_issue()
 
 
 func _give_route(g: Guard, pool: Array) -> void:
@@ -418,14 +528,46 @@ func update(dt: float, inp: Dictionary) -> void:
 	_update_coins(dt)
 	_update_items(dt)
 	_update_radio(dt)
-	if player.alive and objective_done() and player.pos.distance_to(level.exit) < 1.1:
+	if level.lifts:
+		_update_lifts(dt)
+	elif player.alive and objective_done() and player.pos.distance_to(level.exit) < 1.1:
 		exit_t += dt
 		if exit_t > 0.7:
-			over = true
-			won = true
-			events.append({"t": "win"})
+			_leave()
 	else:
 		exit_t = 0.0
+
+
+func _leave() -> void:
+	over = true
+	won = true
+	events.append({"t": "win"})
+
+
+## The lift you came in opens and stays open. The one you leave by opens once the job is done, and when you are aboard
+## its doors close behind you. That is the end of the floor.
+func _update_lifts(dt: float) -> void:
+	var l := level.lifts[1]
+	var ready := objective_done()
+	var on := player.alive and ready and level.aboard(1, player.pos)
+	exit_t = exit_t + dt if on else 0.0
+	var want := 1.0 if ready and exit_t < 0.25 else 0.0
+	if want < 1.0 and ready:
+		for g in guards:
+			if g.alive and not g.held and level.cab.get(level.cell_of(g.pos), -1) == 1:
+				want = 1.0               # somebody is in the way of the doors
+	if want != l.want:
+		l.want = want
+		events.append({"t": "lift", "pos": l.pos + Vector2(l.out) * 1.0, "i": 1, "open": want > 0.5})
+	for i in 2:
+		if i == 0 and time < 0.25:
+			continue
+		if i == 0 and level.lifts[0].open <= 0.0:
+			events.append({"t": "lift", "pos": level.lifts[0].pos + Vector2(level.lifts[0].out) * 1.0, "i": 0, "open": true})
+		if level.slide(i, dt):
+			events.append({"t": "lift_moved", "i": i})
+	if on and l.open <= 0.0:
+		_leave()
 
 
 func _update_player(dt: float, inp: Dictionary) -> void:
@@ -517,6 +659,8 @@ func _update_player(dt: float, inp: Dictionary) -> void:
 		if level.type[c.y * level.W + c.x] == Level.GLASS:
 			events.append({"t": "glass", "pos": p.pos + p.roll_dir * 0.5, "cells": level.shatter(c), "dir": p.roll_dir})
 			noise(p.pos, 9.0, "glass")
+		elif level.type[c.y * level.W + c.x] == Level.DRY and level.breakable(c) and level.wear[c.y * level.W + c.x] >= WEAK:
+			_batter(c, 1.0, p.roll_dir, p.pos + p.roll_dir * 0.5)
 	else:
 		# Weight: speed is built up and shed rather than switched on.
 		var want := move * speed
@@ -575,7 +719,7 @@ func _update_player(dt: float, inp: Dictionary) -> void:
 		_use(dt, inp)
 	for g in guards:
 		if not g.alive and g.ammo > 0 and g.pos.distance_to(p.pos) < 0.9:
-			_gain(WEAPONS[g.type].ammo, g.ammo, g.pos)
+			_gain(g.pocket, g.ammo, g.pos)
 			g.ammo = 0
 
 
@@ -736,11 +880,12 @@ func _update_items(dt: float) -> void:
 
 ## What somebody was holding ends up on the floor near them.
 func _disarm(g: Guard, dir: Vector2) -> void:
-	if not g.armed or not WEAPONS.has(g.type):
+	if not g.armed:
 		return
 	g.armed = false
-	var holds: int = WEAPONS[g.type].mag
-	var a := Arm.make(g.type, rng.randi_range(ceili(holds * 0.4), holds), holds)
+	var holds: int = WEAPONS[g.gun].mag
+	var a := g.taken if g.taken else Arm.make(g.gun, rng.randi_range(ceili(holds * 0.4), holds), holds)
+	g.taken = null
 	var to := g.pos + dir.rotated(rng.randf_range(-0.9, 0.9)) * rng.randf_range(0.5, 1.1)
 	events.append({"t": "drop", "id": _lay(a, g.pos, to, 0.5).id, "pos": g.pos, "guard": g.id})
 
@@ -868,9 +1013,11 @@ func _fire() -> void:
 	p.bloom = minf(0.10, p.bloom + w.kick * (1.0 - 0.5 * fitted("barrel")))
 	var pellets: int = w.get("pellets", 1)
 	for i in pellets:
-		var b := _shoot(p.eye(), dir if pellets == 1 else dir.rotated((float(i) / (pellets - 1) - 0.5) * 0.20 + rng.randf_range(-0.02, 0.02)), 60.0, false)
+		var b := _shoot(p.eye(), dir if pellets == 1 else dir.rotated((float(i) / (pellets - 1) - 0.5) * w.fan + rng.randf_range(-0.02, 0.02)), 60.0, false)
 		b.stop = w.stop * (1.0 + fitted("hollow"))
-		b.through = fitted("barrel")
+		b.wreck = w.wreck
+		b.gun = p.kind()
+		b.through = w.get("through", 0) + fitted("barrel")
 		b.low = aiming_low()
 	events.append({"t": "shot", "pos": p.eye() + dir * 0.6, "ang": dir.angle(), "foe": false, "kind": p.kind()})
 	noise(p.pos, w.loud * pow(0.65, fitted("sub")), "shot")
@@ -1072,6 +1219,7 @@ func _land_blow() -> void:
 			hits.append(g)
 	if hits.is_empty():
 		_break_glass(reach)
+		_break_wall(reach, WEAPONS.bat.wreck * (1.0 + 0.4 * (fitted("nails") + fitted("core"))) if bat else STRIKES[p.act].wreck)
 		return
 	hits.sort_custom(func(a: Guard, b: Guard) -> bool: return a.pos.distance_squared_to(p.pos) < b.pos.distance_squared_to(p.pos))
 	if not bat:
@@ -1111,6 +1259,52 @@ func _break_glass(reach: float) -> void:
 	if level.type[c.y * level.W + c.x] == Level.GLASS:
 		events.append({"t": "glass", "pos": p.pos + dir * 0.8, "cells": level.shatter(c), "dir": dir})
 		noise(p.pos, 9.0, "glass")
+
+
+## A blow at a wall. Drywall gives, a little or a lot.
+func _break_wall(reach: float, force: float) -> void:
+	var p := player
+	var dir := Vector2.from_angle(p.ang)
+	var d := 0.3
+	while d < minf(reach, 1.15):
+		var q := p.pos + dir * d
+		var c := level.cell_of(q)
+		var t := level.type[c.y * level.W + c.x]
+		if t == Level.DRY:
+			events.append({"t": "thud", "pos": q, "dir": dir, "force": force})
+			_batter(c, force, dir, q)
+			return
+		if t != Level.FLOOR:
+			return
+		d += 0.05
+
+
+## Something has hit a piece of drywall. Brings it down once it has had enough, on whoever is behind it.
+func _batter(c: Vector2i, force: float, dir: Vector2, at: Vector2, foe := false) -> void:
+	var fell := level.batter(c, force)
+	events.append({"t": "chip", "pos": at, "cell": c, "dir": dir, "force": force})
+	if fell.is_empty():
+		return
+	var mid := Vector2.ZERO
+	for q in fell:
+		mid += level.center(q) / fell.size()
+	stats.walls = stats.get("walls", 0) + 1
+	events.append({"t": "breach", "pos": mid, "cells": fell, "dir": dir})
+	noise(mid, 11.0, "crash")
+	# A pane set into the wall goes with it.
+	for q in fell:
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if level._inside(q + d) and level.type[level._ci(q + d)] == Level.GLASS:
+				events.append({"t": "glass", "pos": level.center(q + d), "cells": level.shatter(q + d), "dir": dir})
+	if not foe:
+		for g in guards:
+			if g.alive and not g.held and g.reel <= 0.0 and g.pos.distance_to(mid) < 1.25 and (g.pos - mid).dot(dir) > 0.0:
+				_flinch(g, dir, 1.6)
+
+
+## A body has been thrown through a wall.
+func burst(c: Vector2i, dir: Vector2) -> void:
+	_batter(c, 1.0, dir, level.center(c))
 
 
 ## Hit but not broken: thrown off their aim for a moment.
@@ -1218,10 +1412,10 @@ func _update_bullets(dt: float) -> void:
 				elif ty == Level.WINDOW and not level.broken.has(i):
 					events.append({"t": "window", "pos": b.pos, "cells": level.break_window(c), "dir": b.dir})
 					noise(b.pos, 9.0, "glass")
-				elif ty == Level.WALL or ty == Level.TALL:
+				elif ty == Level.WALL or ty == Level.TALL or ty == Level.CAB:
 					b.dead = true
-					var kind := "wood" if ty == Level.TALL else "stone"
-					events.append({"t": "impact", "pos": b.pos - b.dir * 0.06, "dir": b.dir, "normal": normal, "kind": kind})
+					var kind: String = {Level.TALL: "wood", Level.CAB: "steel"}.get(ty, "stone")
+					events.append({"t": "impact", "pos": b.pos - b.dir * 0.06, "dir": b.dir, "normal": normal, "kind": kind, "force": b.wreck})
 				elif (ty == Level.DRY or door) and b.inside <= 0.0:
 					# Drywall and doors only slow a bullet down and knock it off line.
 					b.pierced += 1
@@ -1240,6 +1434,8 @@ func _update_bullets(dt: float) -> void:
 					else:
 						b.dir = b.dir.rotated(rng.randf_range(-0.045, 0.045))
 						b.speed *= 0.8
+					if ty == Level.DRY:
+						_batter(c, b.wreck, b.dir, face, b.foe)
 				elif ty == Level.LOW and b.foe and player.crouch and b.pos.distance_to(b.from) > 1.6 and b.pos.distance_to(player.pos) < 2.5:
 					b.dead = true
 					events.append({"t": "impact", "pos": b.pos, "dir": b.dir, "normal": normal, "kind": "wood"})
@@ -1289,9 +1485,10 @@ func _hit_guard(g: Guard, b: Bullet) -> void:
 	# Head and body hits kill. A limb leaves them reeling and open to a finisher; a second one kills.
 	if part in ["head", "chest"] or g.limb != "" or g.reel > 0.0:
 		_kill(g, "head" if part == "head" else "shot", b.dir, part, at, power)
+		events[events.rfind_custom(func(e: Dictionary) -> bool: return e.t == "kill")].gun = b.gun
 		return
 	g.limb = part
-	events.append({"t": "wound", "pos": g.pos, "id": g.id, "part": part, "dir": b.dir, "at": at})
+	events.append({"t": "wound", "pos": g.pos, "id": g.id, "part": part, "dir": b.dir, "at": at, "gun": b.gun})
 	_reel(g, part, b.dir, 2.6 * b.stop, 1.8)
 	if part == "arm":
 		_disarm(g, b.dir)
@@ -1569,6 +1766,9 @@ func _rearm(g: Guard, dt: float) -> bool:
 		g.state = COMBAT
 		g.lost = 0.0
 		g.armed = true
+		g.gun = best.arm.kind
+		g.taken = best.arm
+		g.taken.mag = maxi(g.taken.mag, ceili(g.taken.size * 0.4))
 		g.react = 0.4
 		events.append({"t": "rearm", "pos": g.pos, "id": g.id, "item": best.id})
 	else:
@@ -1625,7 +1825,7 @@ func _combat(g: Guard, dt: float) -> void:
 			if rng.randf() < 0.3:
 				g.strafe = -g.strafe
 		var side := Vector2(-d.y, d.x).normalized() * g.strafe * 1.3
-		var want: Vector2 = d.normalized() * (g.t.run * 0.75 if d.length() > 7.5 else -1.0 if d.length() < 3.0 else 0.0)
+		var want: Vector2 = d.normalized() * (g.t.run * 0.75 if d.length() > foe(g.gun, "far") else -1.0 if d.length() < foe(g.gun, "near") else 0.0)
 		g.vel = side + want
 		return
 	g.lost += dt
@@ -1647,18 +1847,23 @@ func _combat(g: Guard, dt: float) -> void:
 		g.fresh = true
 
 
+## How a guard uses the gun they have: one of the numbers in FOE.
+static func foe(gun: String, what: String) -> float:
+	return WEAPONS[gun].get("foe", FOE).get(what, FOE[what])
+
+
 func _guard_fire(g: Guard, d: Vector2, wild: float) -> void:
 	g.burst += 1
-	if g.burst >= g.t.burst:
+	if g.burst >= foe(g.gun, "burst"):
 		g.burst = 0
-		g.fire_cd = g.t.cd * rng.randf_range(0.85, 1.3)
+		g.fire_cd = foe(g.gun, "cd") * rng.randf_range(0.85, 1.3)
 	else:
-		g.fire_cd = 0.09
-	var spread: float = g.t.spread * wild * (2.2 if g.fresh else 1.0)
+		g.fire_cd = foe(g.gun, "gap")
+	var spread: float = foe(g.gun, "spread") * g.t.steady * wild * (2.2 if g.fresh else 1.0)
 	g.fresh = false
-	for i in (4 if g.type == "heavy" else 1):
-		_shoot(g.pos, Vector2.from_angle(d.angle() + rng.randf_range(-spread, spread)), 21.0, true)
-	events.append({"t": "shot", "pos": g.pos + Vector2.from_angle(g.ang) * 0.6, "ang": g.ang, "foe": true, "kind": g.type, "id": g.id})
+	for i in int(foe(g.gun, "pellets")):
+		_shoot(g.pos, Vector2.from_angle(d.angle() + rng.randf_range(-spread, spread)), foe(g.gun, "speed"), true).wreck = WEAPONS[g.gun].wreck * FOE_WRECK
+	events.append({"t": "shot", "pos": g.pos + Vector2.from_angle(g.ang) * 0.6, "ang": g.ang, "foe": true, "kind": g.gun, "id": g.id})
 	noise(g.pos, 15.0, "gun")
 
 

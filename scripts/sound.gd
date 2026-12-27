@@ -15,6 +15,9 @@ const THEMES := ["misstatement", "parachute", "repossession", "bell"]
 ## The music of each story floor. "own" is the theme of whoever you are playing, a number is one of the other three.
 ## Floor 11, where the last tape plays, is the only place the tune is finished. Then it goes round again without it.
 const FLOORS := ["closing", "own", "hostile", 0, 1, 2, "own", "closing", "hostile", "own", "fifth"]
+## What each gun without a silencer sounds like.
+const REPORTS := {"guard": "gun", "elite": "smg", "mp5": "gun_mp5", "uzi": "gun_uzi", "p90": "gun_p90", "m4": "gun_m4", "ak": "gun_ak", "aug": "gun_aug",
+	"heavy": "shotgun", "sawn": "gun_sawn", "spas": "gun_spas", "striker": "gun_striker"}
 const STEMS := ["kick", "bass", "tops", "clap", "dark", "lead"]
 const OFF := -60.0
 #                 kick  bass  tops  clap  dark  lead
@@ -85,7 +88,9 @@ func _ready() -> void:
 		for i in 3:
 			var f := "shot_%s_%d" % [g, i + 1]
 			fx[f] = load("res://audio/fx/%s.wav" % f)
-	for f in ["brass", "smg", "punch", "kick", "slam", "whoosh", "bat_swing", "bat_hit", "clatter", "grab", "vest", "gun", "shotgun", "step1", "step2", "step_heavy", "glass", "takedown", "swing", "body", "hit", "impact", "door", "toss", "coin",
+	for f: String in REPORTS.values():
+		fx[f] = load("res://audio/fx/%s.wav" % f)
+	for f in ["brass", "punch", "kick", "slam", "whoosh", "bat_swing", "bat_hit", "clatter", "grab", "vest", "step1", "step2", "step_heavy", "glass", "takedown", "swing", "body", "hit", "impact", "wall_hit", "wall_break", "lift_door", "door", "toss", "coin",
 			"reload", "empty", "ammo", "huh", "alert", "radio", "hurt", "roll", "objective", "lift", "ui", "dead"]:
 		fx[f] = load("res://audio/fx/%s.wav" % f)
 	for v in ["guard", "low", "cool", "posh", "wire"]:
@@ -96,7 +101,7 @@ func _ready() -> void:
 		fx[f] = load("res://audio/fx/%s.wav" % f)
 	add_child(ears)
 	ears.make_current()
-	for i in 24:
+	for i in 32:
 		var p := AudioStreamPlayer3D.new()
 		p.bus = "Fx"
 		p.unit_size = 9.0
@@ -225,6 +230,15 @@ func shot(gun: String) -> void:
 	s.stream = fx["shot_%s_%d" % [gun, take + 1]]
 	s.pitch_scale = randf_range(0.985, 1.015)
 	s.play()
+
+
+func silenced(gun: String) -> bool:
+	return not REPORTS.has(gun)
+
+
+## Somebody's gun going off out in the room.
+func report(gun: String, p: Vector2, db := 0.0) -> void:
+	at("shot_%s_%d" % [gun, randi_range(1, 3)] if silenced(gun) else REPORTS[gun], p, db, 0.05)
 
 
 func at(name_: String, p: Vector2, db := 0.0, vary := 0.07) -> void:

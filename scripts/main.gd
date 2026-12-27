@@ -31,6 +31,7 @@ var tracers := {}
 var was := {}                    # where each living figure stood last frame
 var floor_no := 1
 var perks := {}
+var brought := {}               # the guns carried up from the last floor, see Sim.baggage
 var run_seed := 0
 var best := 0
 var slow := 1.0
@@ -40,6 +41,7 @@ var trauma := 0.0
 var focus := Vector2.ZERO
 var zoom := 0.0
 var low_view := Transform3D.IDENTITY
+var later: Array[Callable] = []  # small jobs put off to the next frames, one each
 var hush := 0.0                  # 1 while the camera holds on a takedown, whatever the mouse is doing
 var hush_t := 0.0
 var hush_at := Vector2.ZERO
@@ -55,6 +57,7 @@ var stage: Array[SpotLight3D] = [] # title screen lighting
 var coin_nodes: Array[MeshInstance3D] = []
 var item_nodes := {}             # item id -> {node, from, turn, spin}
 var beam: MeshInstance3D         # laser sight
+var spot: MeshInstance3D         # and the dot at the end of it
 var told := {}                   # hints already given this run
 var hushed := {}                 # guard id -> seconds until they may speak again
 var heard := 0                   # last floor whose phone call has been taken this run
@@ -71,11 +74,7 @@ func _ready() -> void:
 		best = cfg.get_value("run", "best", 0)
 		partner = clampi(cfg.get_value("run", "partner", 0), 0, Wardrobe.PARTNERS.size() - 1)
 		height = clampf(cfg.get_value("run", "height", 18.0), 8.0, 24.0)
-		hud.skin = cfg.get_value("run", "look", 1)
-		for m in Wardrobe.PARTNERS:
-			var was_: Array = cfg.get_value("wardrobe", m.model, [0, 0])
-			var most := Wardrobe.range_of(m.model)
-			Wardrobe.picked[m.model] = [clampi(was_[0], 0, most[0] - 1), clampi(was_[1], 0, most[1] - 1)]
+		Wardrobe.restore(cfg.get_value("wardrobe", "mask", cfg.get_value("wardrobe", "player_bull", [0, 0])))
 		for b: String in hud.volumes:
 			hud.volumes[b] = cfg.get_value("volume", b, hud.volumes[b])
 	add_child(sound)
@@ -119,8 +118,7 @@ func _ready() -> void:
 		sound.set_volume(b, hud.volumes[b])
 	hud.start_pressed.connect(_new_run)
 	hud.partner_changed.connect(_choose)
-	hud.hair_changed.connect(_restyle)
-	hud.look_changed.connect(_relook)
+	hud.mask_changed.connect(_change_mask)
 	hud.call_ended.connect(_hang_up)
 	hud.syllable.connect(func(who: String) -> void:
 		if who == "V":
@@ -177,9 +175,7 @@ func _save() -> void:
 	cfg.set_value("run", "best", best)
 	cfg.set_value("run", "partner", partner)
 	cfg.set_value("run", "height", height)
-	cfg.set_value("run", "look", hud.skin)
-	for m: String in Wardrobe.picked:
-		cfg.set_value("wardrobe", m, Wardrobe.picked[m])
+	cfg.set_value("wardrobe", "mask", Wardrobe.picked)
 	for b: String in hud.volumes:
 		cfg.set_value("volume", b, hud.volumes[b])
 	cfg.save("user://save.cfg")
@@ -190,8 +186,11 @@ func _save() -> void:
 func _title() -> void:
 	state = TITLE
 	perks = {}
+	brought = {}
 	run_seed = randi() % 1000000
 	_load_floor(3, run_seed)
+	# The lift stands open, so whoever is in it can be seen from the lobby.
+	sim.level.lifts[0].open = 1.0
 	vision.cover.visible = false
 	for g in sim.guards:
 		figures[g.id].visible = false
@@ -212,36 +211,53 @@ func _choose(by: int) -> void:
 	_save()
 
 
-## Another haircut (0) or colour (1) for whoever is on the title screen.
-func _restyle(which: int, by: int) -> void:
+## Another mask (0) or colour of mask (1) for the Broker.
+func _change_mask(which: int, by: int) -> void:
 	sound.ui("ui")
-	var model: String = Wardrobe.PARTNERS[partner].model
-	var now: Array = Wardrobe.pick(model).duplicate()
-	now[which] = posmod(now[which] + by, Wardrobe.range_of(model)[which])
-	Wardrobe.picked[model] = now
+	Wardrobe.change(which, by)
 	hero.queue_free()
 	_dress_hero()
+	hud.name_mask()
 	_save()
 
 
-func _relook(by: int) -> void:
+## The old models or the new ones being tried out (scripts/new_look.gd), on the spot.
+func _swap_look() -> void:
 	sound.ui("ui")
-	hud.wear(hud.skin + by)
-	_save()
+	NewLook.wanted = not NewLook.wanted
+	Wardrobe.dressed.clear()
+	var facing := hero.facing
+	var near := state != PLAY
+	hero.queue_free()
+	_dress_hero()
+	hero.facing = facing
+	if not near:
+		hero.hair.detail(clampf(1.6 / height, 0.05, 1.0))
+		hero.close_up(false)
+	for f: Figure in figures.values():
+		if is_instance_valid(f):
+			f.restyle()
+			f.hair.detail(0.05)
 
 
 func _dress_hero() -> void:
 	Figure.partner = Wardrobe.PARTNERS[partner].model
 	hero = Figure.new("player")
 	world.add_child(hero)
-	hero.wield(Wardrobe.PARTNERS[partner].gun, perks)
-	hero.position = _v3(sim.player.pos)
+	var p := sim.player
+	var own: String = Wardrobe.PARTNERS[partner].gun
+	var holds := own if state == TITLE else p.kind()
+	hero.wield(holds, perks if holds == own else {})
+	if state != TITLE and p.slots[1 - p.hand]:
+		hero.stow(p.slots[1 - p.hand].kind)
+	hero.position = _v3(p.pos)
 
 
 func _new_run() -> void:
 	sound.ui("ui")
 	floor_no = 1
 	perks = {}
+	brought = {}
 	told = {}
 	heard = 0
 	run_seed = randi() % 1000000
@@ -302,7 +318,7 @@ func _open_doors() -> void:
 		var n := sim
 		get_tree().create_timer(5.0).timeout.connect(func() -> void:
 			if sim == n and state == PLAY:
-				hud.toast("The top of a wall shows what's inside. Thin ones with studs are drywall: you can shoot through them, and so can they.", Hud.BRASS, 4.0))
+				hud.toast("The top of a wall shows what's inside. Thin ones with studs are drywall: bullets go through, and enough of them bring the wall down.", Hud.BRASS, 4.0))
 
 
 func _pause(on: bool) -> void:
@@ -318,6 +334,8 @@ func _pause(on: bool) -> void:
 
 ## The mouse pointer shows in menus and while the lighting window is open.
 func _pointer() -> void:
+	if pilot.is_valid():
+		return                       # a test at the wheel leaves the real pointer alone
 	Input.mouse_mode = Input.MOUSE_MODE_CONFINED_HIDDEN if state == PLAY and not panel.visible else Input.MOUSE_MODE_VISIBLE
 
 
@@ -332,29 +350,34 @@ func _load_floor(n: int, seed_value: int) -> void:
 	was.clear()
 	coin_nodes.clear()
 	item_nodes.clear()
+	later.clear()
 	beam = null
+	spot = null
 	world = Node3D.new()
 	add_child(world)
 	var lv := Level.generate(seed_value, n)
-	sim = Sim.new(lv, n, perks.duplicate(), seed_value, Wardrobe.PARTNERS[partner].gun)
+	sim = Sim.new(lv, n, perks.duplicate(), seed_value, Wardrobe.PARTNERS[partner].gun, brought)
 	view = LevelView.new()
 	world.add_child(view)
-	view.build(lv)
+	view.build(lv, n)
 	gore = Gore.new()
 	world.add_child(gore)
-	gore.setup(lv)
+	gore.setup(lv, view.wreck)
 	vision = Vision.new()
 	world.add_child(vision)
 	vision.setup(lv)
-	lighting.enter(view, vision)
+	lighting.enter(view, vision, gore)
 	_dress_hero()
 	for g in sim.guards:
 		var f := Figure.new(g.type, g.id if g.type != "target" else n)
+		if f.weapon != g.gun and g.gun != "":
+			f.wield(g.gun)
 		world.add_child(f)
 		f.position = _v3(g.pos)
 		f.visible = false
 		f.hair.detail(0.05)
 		figures[g.id] = f
+		Wounds.prepare(f.body.mesh as ArrayMesh)
 		seen[g.id] = 9.0
 	hud.attach(sim, cam)
 	hud.overlay.seen = seen
@@ -405,8 +428,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				_pause(true)
 			elif state == PAUSE:
 				_pause(false)
-		if e.physical_keycode == KEY_F2:
-			_relook(1)
+		if e.physical_keycode == KEY_F3 and state in [TITLE, CALL, PLAY] and not hero.doll:
+			_swap_look()
 		if state == CALL and e.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_E, KEY_F]:
 			hud.press_on()
 			pressed.clear()
@@ -471,7 +494,6 @@ func _process(real_dt: float) -> void:
 	env.adjustment_saturation = lerpf(env.adjustment_saturation, 0.35 if reflex > 0.0 else float(lighting.now("saturation")), 1.0 - exp(-9.0 * real_dt))
 	var dt := real_dt * slow
 	hud.beat = sound.beat()
-	hud.peek = state == PLAY and Input.is_physical_key_pressed(KEY_V)
 	if state == PAUSE or state == CLEAR:
 		dt = 0.0
 	if state != TITLE and state != CALL and panel.holds():
@@ -498,11 +520,14 @@ func _process(real_dt: float) -> void:
 		_scraps(dt)
 		_weapons(dt)
 		gore.step_drops(dt)
+	if not later.is_empty():
+		later.pop_front().call()
 	flash.light_energy = maxf(0.0, flash.light_energy - real_dt * 70.0)
 	var t := sim.tension() if state != TITLE and state != CALL else 0
 	if state == PLAY:
 		sound.mode = ["calm", "tense", "combat"][t]
 	view.sync(dt, t, sound.beat(), sim.objective_done() and state != TITLE)
+	gore.pulse(sound.beat(), view.led_color * (1.0 + t * 0.5))
 	_camera(real_dt)
 	if Flora.leaf:
 		Flora.leaf.set_shader_parameter("hero", hero.global_position + Vector3(0, 0.9, 0))
@@ -536,6 +561,8 @@ func _actors(dt: float) -> void:
 		hero.peek = _v3(p.peek)
 		hero.tuck = _crowded(eye, p.ang, p.crouch and p.ads < 0.3) if p.vault <= 0.0 else 0.0
 		hero.animate(dt, _moved(hero, p.pos, p.vel, dt), p.ang)
+		if p.kind() == "bat":
+			gore.swing(hero.muzzle(), dt, p.act == "swing")
 	for g in sim.guards:
 		if not g.alive:
 			continue
@@ -675,8 +702,19 @@ func _collapse(f: Figure, g: Sim.Guard, e: Dictionary) -> void:
 	for i in Ragdoll.COUNT:
 		if doll.p[i].distance_squared_to(at) < doll.p[wound].distance_squared_to(at):
 			wound = i
-	dolls.append({"doll": doll, "fig": f, "guard": g, "wound": wound, "bleed": 0.0 if e.get("how", "") in ["melee", "finisher"] else 1.6,
-		"pooled": e.get("how", "") in ["melee", "finisher"], "last": p, "smear": 1.0, "known": g == null or seen[g.id] < 0.16})
+	var how: String = e.get("how", "shot")
+	var d := {"doll": doll, "fig": f, "guard": g, "wound": wound, "bleed": 0.0 if how == "melee" else 0.7 if how == "finisher" else 1.6,
+		"pooled": how == "melee", "last": p, "smear": 1.0, "known": g == null or seen[g.id] < 0.16, "slaps": 0 if how in ["melee", "finisher"] else 3, "head_first": how == "finisher"}
+	if how == "finisher":
+		d.wound = Ragdoll.HEAD
+	elif how != "melee":
+		# The hole the bullet left, in the body's own terms, so it turns with them as they fall.
+		var part: String = e.get("part", "chest")
+		var hole := _frame_of(doll).inverse() * (-dir + Vector3.UP * 0.35).normalized()
+		gore.spurt(func() -> Array:
+			return [] if doll.outside else [doll.p[wound], _frame_of(doll) * hole, (doll.p[wound] - doll.old[wound]) / Ragdoll.H],
+			{"head": 3.4, "chest": 2.4}.get(part, 2.8), {"head": 1.0, "chest": 0.62}.get(part, 0.8))
+	dolls.append(d)
 	if g:
 		g.physical = true
 		g.push = Vector2.ZERO
@@ -691,6 +729,13 @@ func _collapse(f: Figure, g: Sim.Guard, e: Dictionary) -> void:
 		n.global_transform = t
 		debris.append({"node": n, "vel": dir * randf_range(1.5, 3.5) + Vector3(randf_range(-1, 1), randf_range(1.5, 3.0), randf_range(-1, 1)),
 			"spin": Vector3(randf_range(-9, 9), randf_range(-12, 12), randf_range(-9, 9)), "flat": true, "lift": 0.02})
+
+
+## Which way a body faces: ahead, along the spine, to its side.
+static func _frame_of(doll: Ragdoll) -> Basis:
+	var f := doll.forward()
+	var side := (doll.p[Ragdoll.SH_R] - doll.p[Ragdoll.SH_L]).normalized()
+	return Basis(f, side.cross(f).normalized(), side).orthonormalized() if f != Vector3.ZERO and side != Vector3.ZERO else Basis()
 
 
 func _bodies(dt: float) -> void:
@@ -716,6 +761,17 @@ func _bodies(dt: float) -> void:
 			_smash(b.cell, Vector2(b.dir.x, b.dir.z).normalized())
 		for t in doll.thumps:
 			sound.at("body", Vector2(t.x, t.z), -4.0)
+			if d.slaps > 0 and not doll.outside:
+				# The wound marks whatever it is thrown against.
+				var near: Vector3 = doll.p[d.wound]
+				if near.distance_to(t) < 0.55:
+					gore.slap(near, [0.35, 0.6, 1.0][d.slaps - 1])
+					d.slaps -= 1
+		if d.head_first and doll.p[Ragdoll.HEAD].y < 0.24 and not doll.outside:
+			# A finisher ends when their head meets the floor.
+			d.head_first = false
+			d.slaps = 1
+			gore.slap(doll.p[Ragdoll.HEAD], 1.0)
 		f.follow_doll(dt)
 		var c := doll.center()
 		var flat := Vector2(c.x, c.z)
@@ -723,8 +779,7 @@ func _bodies(dt: float) -> void:
 			d.bleed -= dt
 			var w: int = d.wound
 			var v: Vector3 = (doll.p[w] - doll.old[w]) / Ragdoll.H
-			if randf() < dt * 55.0 * d.bleed:
-				gore.bleed(doll.p[w], v, 2)
+			gore.bleed(doll.p[w], v, 120.0 * d.bleed, dt)
 		if g:
 			if doll.outside:
 				g.gone = true
@@ -754,6 +809,9 @@ func _smash(cell: Vector2i, dir: Vector2) -> void:
 		view.shatter(cells)
 		hud.radar.rebuild_map()
 		_glass(cells, dir)
+	elif t == Level.DRY:
+		sim.burst(cell, dir)
+		return
 	else:
 		return
 	sound.at("glass", at)
@@ -763,6 +821,7 @@ func _smash(cell: Vector2i, dir: Vector2) -> void:
 
 
 func _glass(cells: Array, dir: Vector2) -> void:
+	gore.broke(cells)
 	for c: Vector2i in cells:
 		var q := sim.level.center(c)
 		_shatter(_v3(q, 1.3), dir)
@@ -810,7 +869,8 @@ func _item_node(it: Sim.Item, at: Vector3, turn: float) -> void:
 	item_nodes[it.id] = {"node": n, "from": at, "to": it.to, "turn": turn, "spin": 19.0 if it.thrown else randf_range(-9.0, 9.0), "down": false}
 
 
-## The laser sight's beam, from under the barrel to whatever it meets.
+## The laser sight's beam. It leaves the module under the barrel and runs dead parallel to the barrel, wherever that
+## happens to be pointing, until it meets a wall, a person, a desk or the floor. A bright dot marks the spot.
 func _laser() -> void:
 	var p := sim.player
 	var on: bool = p.alive and sim.fitted("laser") > 0 and p.act == "" and p.lock <= 0.0 and p.roll <= 0.0 and p.vault <= 0.0 and hero.gun and hero.gun.visible
@@ -824,22 +884,49 @@ func _laser() -> void:
 		beam.material_override = Models.plain(Color("ff1a2a"), 0.5, 0.0, 3.0)
 		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		world.add_child(beam)
+		spot = MeshInstance3D.new()
+		var ball := SphereMesh.new()
+		ball.radius = 0.018
+		ball.height = 0.036
+		ball.radial_segments = 10
+		ball.rings = 5
+		spot.mesh = ball
+		spot.material_override = Models.plain(Color("ff2a36"), 0.5, 0.0, 9.0)
+		spot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		world.add_child(spot)
 	beam.visible = on
+	spot.visible = on
 	if not on:
 		return
-	var from := hero.muzzle() - Vector3(0, 0.04, 0)
-	var dir := Vector2.from_angle(p.ang)
+	var l := _beam_line()
+	beam.global_transform = Transform3D(Basis(l.dir, l.up, l.dir.cross(l.up)) * Basis.from_scale(Vector3(l.long, 1, 1)), l.from + l.dir * l.long * 0.5)
+	spot.global_position = l.from + l.dir * l.long
+
+
+## Where the beam starts, which way it goes and how far: {from, dir, up, long}.
+func _beam_line() -> Dictionary:
+	var g := hero.gun.global_transform.orthonormalized()
+	var from: Vector3 = g * ((Figure.MOUNT[hero.weapon].laser[0] as Vector3) + Vector3(0.03, 0, 0))
+	var dir := g.basis.x
+	var level_ := Vector2(dir.x, dir.z)
+	var flat := level_.length()
 	var start := Vector2(from.x, from.z)
-	var d := sim.level.cast(start, dir, 24.0, Level.STOP_BULLET & ~(1 << Level.GLASS))
-	for g in sim.guards:
-		if g.alive:
-			var q := g.pos - start
-			if absf(q.cross(dir)) < 0.25 and q.dot(dir) > 0.0:
-				d = minf(d, q.dot(dir) - 0.15)
-	d = maxf(d, 0.05)
-	beam.scale = Vector3(d, 1, 1)
-	beam.position = Vector3(from.x, from.y, from.z) + _v3(dir) * d * 0.5
-	beam.rotation = Vector3(0, -p.ang, 0)
+	var long := 24.0
+	if dir.y < -0.0001:
+		long = minf(long, (from.y - 0.01) / -dir.y)
+	if flat > 0.001:
+		var way := level_ / flat
+		long = minf(long, sim.level.cast(start, way, 24.0, Level.STOP_BULLET & ~(1 << Level.GLASS)) / flat)
+		# Desks only stop it once it has dropped to their height.
+		var desk := sim.level.cast(start, way, 24.0, 1 << Level.LOW, false) / flat
+		if from.y + dir.y * desk < Level.TOP[Level.LOW]:
+			long = minf(long, desk)
+		for q in sim.guards:
+			if q.alive:
+				var o := q.pos - start
+				if absf(o.cross(way)) < 0.25 and o.dot(way) > 0.0:
+					long = minf(long, (o.dot(way) - 0.15) / flat)
+	return {"from": from, "dir": dir, "up": g.basis.y, "long": maxf(long, 0.05)}
 
 
 ## Dropped guns and spent casings.
@@ -879,15 +966,16 @@ func _scraps(dt: float) -> void:
 			n.rotation += d.spin * dt
 
 
-func _casing(at: Vector3, ang: float) -> void:
+## fits: what kind of round it was. Shells are fat and red, rifle cases long.
+func _casing(at: Vector3, ang: float, fits := "pistol") -> void:
 	var n := MeshInstance3D.new()
 	var m := CylinderMesh.new()
-	m.top_radius = 0.009
-	m.bottom_radius = 0.010
-	m.height = 0.04
+	m.top_radius = {"shell": 0.015, "rifle": 0.007}.get(fits, 0.009)
+	m.bottom_radius = {"shell": 0.015, "rifle": 0.011}.get(fits, 0.010)
+	m.height = {"shell": 0.065, "rifle": 0.062}.get(fits, 0.04)
 	m.radial_segments = 8
 	n.mesh = m
-	n.material_override = Models.plain(Color("d8a84a"), 0.25, 0.9)
+	n.material_override = Models.plain(Color("9c1c1c"), 0.5) if fits == "shell" else Models.plain(Color("d8a84a"), 0.25, 0.9)
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(n)
 	n.position = at
@@ -915,8 +1003,9 @@ func _title_pose(dt: float) -> void:
 	# Key from one side, a cold rim over the far shoulder and a warm kicker behind.
 	for i in 3:
 		stage[i].visible = true
-		stage[i].light_energy = [0.85, 5.0, 3.4][i]
-		stage[i].look_at_from_position(_v3(p.pos + [f * 1.7 + s * 2.0, f * -0.55 - s * 1.5, f * -0.6 + s * 1.3][i], [2.5, 2.35, 2.2][i]), _v3(p.pos, 1.35))
+		stage[i].light_energy = ([0.85, 1.5, 1.1] if state == TITLE else [0.42, 0.55, 0.45])[i]
+		# All from inside the car, or in through its doorway.
+		stage[i].look_at_from_position(_v3(p.pos + ([f * 1.9 + s * 0.62, f * -0.80 - s * 1.0, f * -0.85 + s * 1.0] if state == TITLE else [f * 0.62 + s * 0.35, f * -0.9 - s * 0.95, f * -0.9 + s * 1.0])[i], [2.2, 2.25, 2.2][i]), _v3(p.pos, 1.40))
 
 
 func _camera(dt: float) -> void:
@@ -928,8 +1017,12 @@ func _camera(dt: float) -> void:
 		var at := p.pos + fwd * 2.9 + side * (0.9 + 0.12 * sin(title_t * 0.2))
 		cam.fov = 30.0
 		cam.position = _v3(at, 1.55)
-		var right := Vector2(fwd.y, -fwd.x)
-		cam.look_at(_v3(p.pos + right * 0.0, 1.28))
+		cam.look_at(_v3(p.pos, 1.28))
+		if state == CALL:
+			# In the lift with them, close, behind shut doors.
+			cam.fov = 44.0
+			cam.position = _v3(p.pos + fwd * 0.62 + side * (1.02 + 0.06 * sin(title_t * 0.3)), 1.58 + 0.03 * sin(title_t * 0.23))
+			cam.look_at(_v3(p.pos - fwd * 0.05, 1.50))
 		cam.rotate_object_local(Vector3.UP, 0.22 if state == TITLE else 0.0)
 		low_view = cam.transform
 		return
@@ -980,7 +1073,7 @@ func _camera(dt: float) -> void:
 		cam.look_at_from_position(from, aim, Vector3.UP.lerp(Vector3.FORWARD, smoothstep(0.35, 0.95, k)).normalized())
 		if k > 0.8:
 			cam.transform = cam.transform.interpolate_with(over, smoothstep(0.8, 1.0, k))
-		cam.fov = lerpf(30.0, cam.fov, k)
+		cam.fov = lerpf(44.0, cam.fov, k)
 
 
 # ------------------------------------------------------------------ effects
@@ -1127,11 +1220,11 @@ func _events() -> void:
 		match e.t:
 			"shot": _shot_fx(e, p)
 			"noise":
-				if e.kind in ["coin", "shot", "glass"]:
+				if e.kind in ["coin", "shot", "glass", "crash"]:
 					_ring(p, e.r)
 			"step":
 				sound.at("step1" if randf() < 0.5 else "step2", p, -9.0 if e.quiet else 0.0, 0.12)
-				gore.step(-1, p, sim.player.vel.angle() if sim.player.vel.length() > 0.2 else sim.player.ang)
+				gore.step(-1, p, sim.player.vel.angle() if sim.player.vel.length() > 0.2 else sim.player.ang, sim.player.vel.length())
 			"guard_step":
 				sound.at("step_heavy" if e.heavy else ("step1" if randf() < 0.5 else "step2"), p, 3.0, 0.15)
 				var near := p.distance_to(sim.player.pos)
@@ -1139,7 +1232,7 @@ func _events() -> void:
 				for g in sim.guards:
 					if g.alive and g.pos.distance_to(p) < 0.1:
 						known = seen[g.id] < 0.16
-						gore.step(g.id, p, g.ang)
+						gore.step(g.id, p, g.ang, g.vel.length())
 				if not known and near < 7.5:
 					hud.overlay.ping(p, 1.0 - near / 9.0)
 			"door": sound.at("door", p)
@@ -1156,11 +1249,36 @@ func _events() -> void:
 				trauma = minf(1.0, trauma + 0.2)
 			"impact":
 				var stone: bool = e.kind == "stone"
-				_burst(_v3(p, 1.3), -e.dir, Color("c9b79a") if stone else Color("8a5c34"), 8, Vector3(0.04, 0.04, 0.04), 3.4, 0.4)
+				var steel: bool = e.kind == "steel"
+				if steel:
+					_burst(_v3(p, 1.3), e.normal, Color("ffc27a"), 9, Vector3(0.05, 0.012, 0.012), 6.0, 0.22, 7.0)
+				else:
+					_burst(_v3(p, 1.3), -e.dir, Color("c9b79a") if stone else Color("8a5c34"), 8, Vector3(0.04, 0.04, 0.04), 3.4, 0.4)
+				if stone:
+					view.wreck.scar(p, e.normal, e.get("force", 0.1))
 				_puff(_v3(p, 1.3), e.normal, Color(0.62, 0.58, 0.53, 0.5), 5, 0.45, 1.6, 0.7)
-				gore.hole(_v3(_on_face(p, e.normal), 1.3), _v3(e.normal), "stone" if stone else "wood")
+				gore.hole(_v3(_on_face(p, e.normal), 1.3), _v3(e.normal), "wood" if e.kind == "wood" else "stone")
 				sound.at("impact", p)
 			"pierce": _pierce_fx(e, p)
+			"chip":
+				view.wreck.chip(e.cell, p, e.force)
+				if e.force > 0.1:
+					view.wreck.flakes(_v3(p, 1.3), e.dir, 1 + int(e.force * 6.0))
+			"thud":
+				sound.at("wall_hit", p, linear_to_db(clampf(0.5 + e.force, 0.5, 1.2)))
+				_puff(_v3(p, 1.2), -e.dir, Color(0.86, 0.84, 0.78, 0.5), 8, 0.5, 1.8, 0.8)
+				view.wreck.flakes(_v3(p, 1.2), -e.dir, 3 + int(e.force * 12.0))
+				trauma = minf(1.0, trauma + 0.10 + e.force * 0.25)
+			"breach": _breach_fx(e, p)
+			"lift":
+				sound.at("lift_door", p)
+				if e.open and e.i == 1:
+					sound.at("lift", p, 2.0)
+			"lift_moved":
+				var way: Array = sim.level.lifts[e.i].doorway
+				vision.touch(way)
+				gore.moved(way)
+				hud.radar.rebuild_map()
 			"takedown":
 				sound.at("takedown", p)
 				slow_t = 0.16
@@ -1172,11 +1290,13 @@ func _events() -> void:
 			"smack":
 				sound.at("bat_hit" if e.kind == "bat" else "punch", p)
 				_flinch_of(e.id, e.dir, 1.6)
+				gore.spit(_v3(p, 1.58), _v3(e.dir), 1.6 if e.kind == "bat" else 1.0)
 				trauma = minf(1.0, trauma + 0.2)
 			"wound":
 				sound.at("hit", p)
 				hud.overlay.hit_mark = 1.0
-				gore.shot(_v3(e.at, WOUND[e.part][0]), _v3(e.dir), e.part)
+				gore.shot(_pierced(e), _v3(e.dir), e.part)
+				_bleed_from(e)
 				_flinch_of(e.id, e.dir, 1.3)
 				_hint("reel", "They're reeling. Close in and press F to finish it.")
 			"drop":
@@ -1197,9 +1317,13 @@ func _events() -> void:
 				sound.at("grab", p)
 				if not e.merged:
 					hud.toast("%s, %d rounds" % [Sim.WEAPONS[e.kind].name, sim.player.mag] if sim.player.armed() else Sim.WEAPONS[e.kind].name)
+					if e.kind != sim.own:
+						_hint("carry", "Whatever you carry into the lift comes up to the next floor with you.")
 			"swap": sound.at("grab", p, -4.0)
 			"rearm":
 				sound.at("grab", p, -3.0)
+				if figures[e.id].weapon != sim.guards[e.id].gun:
+					figures[e.id].wield(sim.guards[e.id].gun, {}, false)
 				_bark("rearm", e.id)
 			"vest":
 				sound.at("vest", p)
@@ -1247,13 +1371,14 @@ func _events() -> void:
 			"empty": sound.at("empty", p)
 			"ammo":
 				sound.at("ammo", p)
-				hud.toast("+%d %s" % [e.n, "shells" if e.kind == "shell" else "rounds"])
+				hud.toast("+%d %s" % [e.n, {"shell": "shells", "rifle": "rifle rounds"}.get(e.kind, "rounds")])
 			"roll": sound.at("roll", p)
 			"vault": sound.at("roll", p, -2.0)
 			"drag": sound.at("swing", p, -5.0)
 			"dead": _death(e, p)
 			"win":
 				state = CLEAR
+				brought = sim.baggage()
 				sound.ui("lift")
 				sound.muffled = true
 				if perks.get("vest", 0) > 0 and not sim.player.vest:
@@ -1268,28 +1393,31 @@ func _events() -> void:
 func _shot_fx(e: Dictionary, p: Vector2) -> void:
 	var at := _v3(p, 1.35)
 	var dir := Vector2.from_angle(e.ang)
+	var loud := not sound.silenced(e.kind)
+	var fits: String = Sim.WEAPONS[e.kind].ammo
+	var big: float = {"shell": 1.6, "rifle": 1.2}.get(fits, 1.0)
 	if e.foe:
 		var f: Figure = figures[e.id]
 		if f.visible:
 			at = f.muzzle()
-		f.fire_kick(1.6 if e.kind == "heavy" else 0.9)
-		sound.at("shotgun" if e.kind == "heavy" else "gun", p, 4.0)
+		f.fire_kick(big if big > 1.0 else 0.9)
+		sound.report(e.kind, p, 4.0)
 	else:
 		at = hero.muzzle()
-		hero.fire_kick()
-		if sound.fx.has("shot_%s_1" % e.kind):
-			sound.shot(e.kind)
+		hero.fire_kick(big)
+		if loud:
+			sound.report(e.kind, p, 3.0)
+			# Automatic fire shakes a little with every round, so a long burst doesn't blur the screen.
+			trauma = minf(1.0 if fits == "shell" else 0.62, trauma + (0.10 if Sim.WEAPONS[e.kind].get("auto", false) else 0.15))
 		else:
-			sound.at({"heavy": "shotgun", "elite": "smg"}.get(e.kind, "gun"), p, 3.0, 0.05)
-			trauma = minf(1.0, trauma + 0.15)
+			sound.shot(e.kind)
 		hud.overlay.kick = 1.0
-		trauma = minf(1.0, trauma + 0.2)
-		_casing(hero.hand() + Vector3(0, 0.08, 0), e.ang)
+		trauma = maxf(trauma, minf(1.0 if not loud or fits == "shell" else 0.62, trauma + 0.2))
+		_casing(hero.hand() + Vector3(0, 0.08, 0), e.ang, fits)
 	flash.position = at + Vector3(0, 0.1, 0)
 	flash.light_color = Color("ffb066")
-	var loud: bool = e.foe or not sound.fx.has("shot_%s_1" % e.kind)
-	flash.light_energy = (5.0 if loud else 1.6) * lighting.now("flash_energy")
-	_burst(at, dir, Color("ffc27a"), 6 if loud else 2, Vector3(0.07, 0.02, 0.02), 7.0, 0.09, 8.0)
+	flash.light_energy = (5.0 * minf(big, 1.4) if loud else 1.6) * lighting.now("flash_energy")
+	_burst(at, dir, Color("ffc27a"), roundi(6 * big) if loud else 2, Vector3(0.07, 0.02, 0.02) * lerpf(1.0, big, 0.6), 7.0, 0.09, 8.0)
 	_puff(at, dir, Color(0.55, 0.56, 0.60, 0.07), 6, 0.55, 1.6, 0.7)
 
 
@@ -1308,8 +1436,27 @@ func _pierce_fx(e: Dictionary, p: Vector2) -> void:
 	sound.at("impact", p, -2.0)
 
 
+## A stretch of wall comes down in a cloud of plaster.
+func _breach_fx(e: Dictionary, p: Vector2) -> void:
+	view.wreck.breach(e.cells, e.dir)
+	vision.touch(e.cells)
+	gore.broke(e.cells)
+	hud.radar.rebuild_map()
+	sound.at("wall_break", p, 2.0)
+	trauma = minf(1.0, trauma + 0.38)
+	slow_t = maxf(slow_t, 0.07)
+	for c: Vector2i in e.cells:
+		var q := sim.level.center(c)
+		_burst(_v3(q, 1.3), e.dir, Color("d8d3c6"), 26, Vector3(0.06, 0.012, 0.045), 6.5, 0.8)
+		_puff(_v3(q, 1.5), e.dir, Color(0.84, 0.81, 0.74, 0.34), 12, 1.15, 3.4, 1.9)
+		_puff(_v3(q, 0.5), -e.dir, Color(0.84, 0.81, 0.74, 0.24), 7, 1.0, 1.7, 2.4)
+	_hint("breach", "Drywall comes down if you hit it hard enough. Bigger guns do it faster, and guards can come through the hole too.")
+
+
 func _kill_fx(e: Dictionary, p: Vector2) -> void:
 	var g := sim.guards[e.id]
+	var shot: bool = e.how in ["head", "shot"]
+	var at := _pierced(e) if shot else _v3(e.at, WOUND[e.part][0])
 	_collapse(figures[e.id], g, e)
 	hud.felled()
 	sound.at("body", p)
@@ -1322,22 +1469,64 @@ func _kill_fx(e: Dictionary, p: Vector2) -> void:
 		slow_t = maxf(slow_t, 0.26)
 		trauma = minf(1.0, trauma + (0.5 if kick else 0.65))
 		_puff(_v3(p, 1.0 if kick else 0.1), e.dir, Color(0.55, 0.53, 0.50, 0.08), 10, 0.55, 2.6, 0.5)
+		if kick:
+			gore.spit(_v3(p, 1.6), _v3(e.dir), 2.2)
 		return
 	if e.how == "blunt":
 		slow_t = maxf(slow_t, 0.09)
 		trauma = minf(1.0, trauma + 0.3)
 	sound.at("hit", p)
-	var at := _v3(e.at, WOUND[e.part][0])
 	gore.shot(at, _v3(e.dir), e.part)
 	_puff(at + _v3(e.dir) * 0.15, e.dir, Color(0.32, 0.01, 0.02, 0.6), 7, 0.34, 3.2, 0.35)
 	trauma = minf(1.0, trauma + 0.12)
 	slow_t = maxf(slow_t, 0.10 if e.part == "head" else 0.05)
 
 
+## Puts a bullet hole in somebody where the shot met them, or a scatter of them for a shotgun. Returns the spot.
+func _pierced(e: Dictionary) -> Vector3:
+	var g := sim.guards[e.id]
+	var f: Figure = figures[e.id]
+	if seen[g.id] > 0.16:
+		f.fresh = true
+		_pose_guard(f, g, 0.016)
+	var fits: String = Sim.WEAPONS.get(e.get("gun", ""), {}).get("ammo", "pistol")
+	var at := Wounds.shoot(f, e.part, e.at, e.dir, {"rifle": 1.25, "shell": 0.8}.get(fits, 1.0), fits == "rifle" or randf() < 0.5)
+	if fits == "shell":
+		# The rest of the shell, a hole a frame.
+		var off: Vector2 = e.at - Vector2(f.global_position.x, f.global_position.z)
+		for i in 6:
+			later.append(func() -> void:
+				if is_instance_valid(f):
+					Wounds.shoot(f, e.part, off + Vector2(f.global_position.x, f.global_position.z), e.dir, 0.8, false, 0.11))
+	return at
+
+
+## A guard hit in a limb pumps blood from it, then drips wherever they go.
+func _bleed_from(e: Dictionary) -> void:
+	var g := sim.guards[e.id]
+	var f: Figure = figures[e.id]
+	var at := _v3(e.at, WOUND[e.part][0]) - f.global_position
+	var bone := Figure.R_FORE
+	for b: int in [Figure.R_FORE, Figure.L_FORE] if e.part == "arm" else [Figure.R_SHIN, Figure.L_SHIN]:
+		if f.pos[b].distance_squared_to(at) < f.pos[bone].distance_squared_to(at) or bone == Figure.R_FORE and e.part != "arm":
+			bone = b
+	var turn := Vector2(-e.dir).angle() - g.ang
+	var where := func() -> Array:
+		if not g.alive or not is_instance_valid(f):
+			return []
+		return [f.global_position + f.pos[bone], (_v3(Vector2.from_angle(g.ang + turn)) + Vector3.UP * 0.45).normalized(), _v3(g.vel)]
+	gore.spurt(where, 2.6, 0.62)
+	gore.drip(where, 22.0)
+
+
 ## A fist, elbow, boot or bat landing.
 func _blow_fx(e: Dictionary, p: Vector2) -> void:
 	sound.at({"swing": "bat_hit", "teep": "kick"}.get(e.move, "punch"), p, 0.0 if e.hard else -3.0)
 	_flinch_of(e.id, e.dir, 2.0 if e.hard else 1.1)
+	if e.move == "swing":
+		gore.bat = 1.0
+	if e.move != "teep":
+		gore.spit(_v3(p, 1.58), _v3(e.dir), 1.0 if e.hard else 0.5)
 	trauma = minf(1.0, trauma + (0.26 if e.hard else 0.14))
 	slow_t = maxf(slow_t, 0.05)
 	hud.overlay.hit_mark = 0.7
@@ -1387,7 +1576,9 @@ func _hint(key: String, text: String) -> void:
 
 
 func _death(e: Dictionary, p: Vector2) -> void:
-	_collapse(hero, null, {"dir": e.dir, "part": ["chest", "shoulder", "head"][randi() % 3], "at": p, "power": 13.0, "how": "shot"})
+	var part: String = ["chest", "shoulder", "head"][randi() % 3]
+	Wounds.shoot(hero, part, p, e.dir, 1.1, true)
+	_collapse(hero, null, {"dir": e.dir, "part": part, "at": p, "power": 13.0, "how": "shot"})
 	gore.shot(_v3(p, 1.3), _v3(e.dir), "chest")
 	sound.at("hurt", p)
 	sound.at("dead", p)

@@ -13,13 +13,23 @@ static var partner := "player_suit"        # the look chosen on the title screen
 
 # How each weapon is held: reach, height and side offset from the chest, and how far ahead the support hand
 # goes on a long gun. rake: how far the grip leans back. off: moves a pistol's support hand. tip: the muzzle.
+# post: an upright grip for the support hand, that far ahead. well: where a long gun is loaded.
 const HOLD := {
 	"beretta": {"reach": 0.44, "up": 0.13, "side": 0.015, "support": 0.0, "rake": 0.30, "off": Vector3.ZERO, "tip": 0.344},
 	"1911": {"reach": 0.44, "up": 0.13, "side": 0.015, "support": 0.0, "rake": 0.29, "off": Vector3.ZERO, "tip": 0.345},
 	"tec9": {"reach": 0.38, "up": 0.11, "side": 0.03, "support": 0.0, "rake": 0.22, "off": Vector3(0.084, 0.004, 0.016), "tip": 0.384},
 	"guard": {"reach": 0.44, "up": 0.13, "side": 0.015, "support": 0.0, "rake": 0.30, "off": Vector3.ZERO, "tip": 0.18},
-	"elite": {"reach": 0.33, "up": 0.10, "side": 0.09, "support": 0.20, "rake": 0.30, "tip": 0.33},
-	"heavy": {"reach": 0.30, "up": 0.10, "side": 0.10, "support": 0.33, "rake": 0.0, "tip": 0.62},
+	"elite": {"reach": 0.33, "up": 0.10, "side": 0.09, "support": 0.20, "rake": 0.30, "tip": 0.33, "well": Vector3(0.12, -0.10, 0)},
+	"mp5": {"reach": 0.33, "up": 0.10, "side": 0.09, "support": 0.25, "rake": 0.30, "tip": 0.40, "well": Vector3(0.12, -0.10, 0)},
+	"uzi": {"reach": 0.36, "up": 0.10, "side": 0.08, "support": 0.15, "rake": 0.06, "tip": 0.25, "well": Vector3(0.0, -0.15, 0)},
+	"p90": {"reach": 0.34, "up": 0.09, "side": 0.09, "support": 0.11, "rake": 0.20, "tip": 0.22, "post": 0.108, "well": Vector3(-0.02, 0.11, 0)},
+	"m4": {"reach": 0.33, "up": 0.10, "side": 0.09, "support": 0.25, "rake": 0.34, "tip": 0.48, "post": 0.180, "well": Vector3(0.07, -0.11, 0)},
+	"ak": {"reach": 0.32, "up": 0.10, "side": 0.09, "support": 0.27, "rake": 0.36, "tip": 0.47, "well": Vector3(0.13, -0.10, 0)},
+	"aug": {"reach": 0.35, "up": 0.09, "side": 0.10, "support": 0.20, "rake": 0.30, "tip": 0.43, "post": 0.196, "well": Vector3(-0.19, -0.11, 0)},
+	"heavy": {"reach": 0.30, "up": 0.10, "side": 0.10, "support": 0.33, "rake": 0.0, "tip": 0.62, "well": Vector3(0.05, 0.01, 0)},
+	"sawn": {"reach": 0.40, "up": 0.09, "side": 0.06, "support": 0.20, "rake": 0.42, "tip": 0.34, "well": Vector3(0.05, 0.07, 0)},
+	"spas": {"reach": 0.35, "up": 0.09, "side": 0.10, "support": 0.27, "rake": 0.28, "tip": 0.56, "well": Vector3(0.06, 0.01, 0)},
+	"striker": {"reach": 0.36, "up": 0.09, "side": 0.10, "support": 0.24, "rake": 0.28, "tip": 0.43, "post": 0.232, "well": Vector3(0.09, -0.02, 0)},
 	"bat": {"reach": 0.20, "up": 0.0, "side": 0.2, "support": 0.0, "rake": 0.0, "tip": 0.70, "off": Vector3.ZERO, "club": true},
 }
 ## How far round a roll has turned: a quick dive on to the shoulder, over the back, and up.
@@ -69,6 +79,7 @@ class Spring:
 var kind := "player"
 var model := ""
 var hair: Hair
+var scalp: MeshInstance3D                # the solid layer under a haircut that comes separately
 var l_upper := 0.27
 var l_fore := 0.27
 var l_thigh := 0.445
@@ -101,6 +112,7 @@ var last_vel := Vector3.ZERO
 var feet: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var foot_yaw := [0.0, 0.0]
 var lift_from: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var lift_at := [0.0, 0.0]                # how far into its swing each foot already was when it left the floor
 var swinging := [false, false]
 var idle_step := [0.0, 0.0]
 var foot_h := [0.0, 0.0]
@@ -144,6 +156,7 @@ var turned := 0.0                        # how far the move under way has turned
 var weapon := ""
 var stowed: MeshInstance3D               # the second weapon, on the hip or across the back
 var stowed_kind := ""
+var holes: Array[MeshInstance3D] = []    # bullet holes, see wounds.gd
 var mask: MeshInstance3D
 
 # Contact between the arms and the body
@@ -168,9 +181,9 @@ var gun_nudge := Vector3.ZERO            # the same for the gun and the hands on
 func _init(k := "player", seed_value := 0) -> void:
 	kind = k
 	model = partner if k == "player" else CAST[k][seed_value % CAST[k].size()]
-	var d := Models.fetch(model)
+	var d := NewLook.body(model)
 	joints = d.joints
-	torso = Torso.of(model, d)
+	torso = Torso.of(model + (" new" if NewLook.on(model) else ""), d)
 	for i in joints.size():
 		skel.add_bone("b%d" % i)
 		skel.set_bone_rest(i, Transform3D(Basis(), joints[i]))
@@ -197,6 +210,8 @@ func _init(k := "player", seed_value := 0) -> void:
 	_hands()
 	has_tie = Wardrobe.LOOKS[model].get("tie", false)
 	_barber(d)
+	if NewLook.on(model):
+		NewLook.dress(self)
 	l_upper = joints[R_ARM].distance_to(joints[R_FORE])
 	l_fore = joints[R_FORE].distance_to(joints[R_HAND])
 	l_thigh = joints[R_THIGH].distance_to(joints[R_SHIN])
@@ -212,9 +227,11 @@ func _init(k := "player", seed_value := 0) -> void:
 		tail_o.append(Vector3.ZERO)
 	wield(Wardrobe.gun(model) if k == "player" else k)
 	if Wardrobe.LOOKS[model].has("mask"):
-		mask = Models.gun(Wardrobe.LOOKS[model].mask, "mask_", Wardrobe.hide(model))
+		mask = Models.gun(Wardrobe.mask().key, "mask_", Wardrobe.hide())
 		mask.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		add_child(mask)
+		if NewLook.on(model):
+			NewLook.cover(self)
 	phase = fposmod(seed_value * 0.37, 1.0)
 
 
@@ -282,19 +299,38 @@ func stow(w: String) -> void:
 ## Puts the chosen haircut on. Styles come with their own base layer, which moves with the head like the skin does.
 func _barber(d: Dictionary) -> void:
 	var l := Wardrobe.haircut(model)
-	hair = Hair.new(model, l)
+	var under := []
+	if NewLook.styled(model):
+		hair = NewLook.hair(model)
+		under = NewLook.scalp(model, hair)
+	else:
+		hair = Hair.new(model, l)
+		if l.get("style", "") != "":
+			under = [Models.fetch("%s@%s" % [model, l.style]).mesh, Wardrobe.cap(l)]
 	add_child(hair)
-	if l.get("style", "") == "":
+	if under.is_empty():
 		return
-	var c := Models.fetch("%s@%s" % [model, l.style])
-	var cap := MeshInstance3D.new()
-	cap.mesh = c.mesh
-	skel.add_child(cap)
-	cap.skin = body.skin
-	cap.skeleton = NodePath("..")
-	cap.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	cap.custom_aabb = body.custom_aabb
-	cap.material_override = Wardrobe.cap(l)
+	scalp = MeshInstance3D.new()
+	scalp.mesh = under[0]
+	scalp.material_override = under[1]
+	skel.add_child(scalp)
+	scalp.skin = body.skin
+	scalp.skeleton = NodePath("..")
+	scalp.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	scalp.custom_aabb = body.custom_aabb
+
+
+## Changes between the old and new hair on the spot, for people whose body is the same either way.
+func restyle() -> void:
+	hair.queue_free()
+	if scalp:
+		scalp.queue_free()
+		scalp = null
+	var d := NewLook.body(model)
+	var mats := Wardrobe.dress(model, d)
+	for i in d.slots.size():
+		body.set_surface_override_material(i, mats[i])
+	_barber(d)
 
 
 # ------------------------------------------------------------------ fingers
@@ -523,7 +559,7 @@ func _push(dt: float) -> void:
 	if mask:
 		mask.transform = Transform3D(rot[HEAD], pos[HEAD] + rot[HEAD] * Vector3(-0.005, -0.055, 0))
 	if stowed:
-		if hold == null or stowed_kind in ["elite", "heavy", "bat"]:
+		if HOLD[stowed_kind].support > 0.0 or HOLD[stowed_kind].has("club"):
 			# Slung from the right shoulder down across the back.
 			var b := rot[CHEST] * Basis(Vector3(0.10, -0.80, -0.59).normalized(), Vector3(-0.99, -0.12, 0.0).normalized(), Vector3(0.10, -0.80, -0.59).normalized().cross(Vector3(-0.99, -0.12, 0.0).normalized())).orthonormalized()
 			stowed.transform = Transform3D(b, pos[CHEST] + rot[CHEST] * Vector3(-0.175, 0.20, 0.10))
@@ -536,12 +572,34 @@ func _push(dt: float) -> void:
 
 # --------------------------------------------------------------- locomotion
 
+## Strides a second. Quick, short steps rather than lunges, and shorter still when crouched or aiming.
+func cadence(speed: float, sideways := 0.0) -> float:
+	var step := (0.25 + 0.185 * speed) * (1.0 - 0.20 * low) * (1.0 - 0.22 * sideways) * (1.0 - 0.12 * ready_amt * (1.0 - smoothstep(2.0, 3.4, speed)))
+	return maxf(1.0, speed / (2.0 * step))
+
+
 func _feet(dt: float, vel: Vector3) -> void:
 	var speed := vel.length()
 	var here := global_position
 	var side := Vector3(-sin(hip_yaw), 0, cos(hip_yaw))
 	var ahead := Vector3(cos(hip_yaw), 0, sin(hip_yaw))
 	var wide := 0.112 + 0.05 * low + (0.03 if ready_amt > 0.5 else 0.0)
+	var pace := clampf(speed / 4.4, 0.0, 1.0)
+	var freq := cadence(speed, absf(vel.normalized().dot(side)))
+	var air := lerpf(0.38, 0.62, pace)
+	# How far a planted foot trails in a steady stride, and a little more. Past that it was left behind by a change of
+	# direction, so it steps at once instead of stretching.
+	var trail := speed * (1.0 - air) / freq * 0.5 + 0.12
+	if speed >= 0.3 and not fresh:
+		for i in 2:
+			var s := 1.0 if i == 0 else -1.0
+			var left := feet[i] - (here + side * wide * s)
+			left.y = 0.0
+			if not swinging[i] and left.length() > trail:
+				var other := fposmod(phase + 0.5 * (1 - i), 1.0)
+				if not swinging[1 - i] or other / air > 0.8:
+					phase = 0.5 if i == 1 else 0.0
+				break
 	for i in 2:
 		var s := 1.0 if i == 0 else -1.0
 		var home := here + side * wide * s
@@ -554,17 +612,16 @@ func _feet(dt: float, vel: Vector3) -> void:
 			idle_step[i] = 0.0
 		if speed >= 0.3:
 			idle_step[i] = 0.0
-			var pace := clampf(speed / 4.4, 0.0, 1.0)
-			var freq := lerpf(0.85, 1.62, pace)
-			var air := lerpf(0.38, 0.62, pace)
 			var ph := fposmod(phase + 0.5 * i, 1.0)
 			if ph < air:
+				var u := ph / air
 				if not swinging[i]:
 					swinging[i] = true
 					lift_from[i] = feet[i]
-				var u := ph / air
+					lift_at[i] = minf(u, 0.85)
 				var land := home + vel * ((1.0 - u) * air + (1.0 - air) * 0.5) / freq
-				var e := u * u * (3.0 - 2.0 * u)
+				var through: float = clampf((u - lift_at[i]) / (1.0 - lift_at[i]), 0.0, 1.0)
+				var e := through * through * (3.0 - 2.0 * through)
 				feet[i] = lift_from[i].lerp(land, e)
 				feet[i].y = here.y
 				# Running, the heel kicks up behind before the knee drives through.
@@ -573,6 +630,11 @@ func _feet(dt: float, vel: Vector3) -> void:
 				foot_yaw[i] = lerp_angle(foot_yaw[i], hip_yaw, 0.3)
 			else:
 				swinging[i] = false
+				# Never further from the body than a leg would let it be.
+				var off := feet[i] - home
+				off.y = 0.0
+				if off.length() > trail + 0.10:
+					feet[i] = feet[i].move_toward(home + off.limit_length(trail + 0.10), (speed + 3.5) * dt)
 				var v := (ph - air) / (1.0 - air)
 				foot_h[i] = 0.0
 				# Heel strike, roll flat, push off from the toe.
@@ -592,7 +654,7 @@ func _feet(dt: float, vel: Vector3) -> void:
 				foot_h[i] = move_toward(foot_h[i], 0.0, dt)
 			foot_pitch[i] = lerpf(foot_pitch[i], 0.0, 1.0 - exp(-14.0 * dt))
 	if speed >= 0.3:
-		phase = fposmod(phase + dt * lerpf(0.85, 1.62, clampf(speed / 4.4, 0.0, 1.0)), 1.0)
+		phase = fposmod(phase + dt * freq, 1.0)
 
 
 func animate(dt: float, vel2: Vector2, face: float) -> void:
@@ -782,6 +844,9 @@ func _arms(dt: float, fwd: Vector3, right: Vector3, speed: float) -> void:
 	if long_gun:
 		hand_l = grip + aim * (hold.support - 0.07) + gb.y * 0.005 - gb.z * 0.01
 		left_b = hand_basis(false, (aim + gb.z * 0.2).normalized(), -gb.z)
+		if hold.has("post"):
+			hand_l = grip + aim * (hold.post - 0.07) - gb.z * 0.03 - gb.y * 0.012
+			left_b = hand_basis(false, aim, gb.y)
 	var body := frame(_flat(fwd, up), up)
 	var fists := gun == null or disarmed
 	var club: bool = hold.has("club") and gun != null and not disarmed
@@ -825,6 +890,12 @@ func _arms(dt: float, fwd: Vector3, right: Vector3, speed: float) -> void:
 	if reload > 0.0 and not long_gun:
 		var pouch := pos[HIPS] - right * 0.17 + fwd * 0.05 + UP * 0.03
 		hand_l = hand_l.lerp(pouch, smoothstep(0.05, 0.35, reload) * (1.0 - smoothstep(0.5, 0.8, reload)))
+	elif reload > 0.0:
+		# Off the fore-end to the magazine, down to the belt for another, back up to seat it, and home.
+		var pouch := pos[HIPS] - right * 0.23 + fwd * 0.12 + UP * 0.05
+		var well: Vector3 = gun_at * (hold.well as Vector3) - gb.y * 0.05 - gb.z * 0.05 - aim * 0.02
+		var fetch := smoothstep(0.24, 0.42, reload) * (1.0 - smoothstep(0.48, 0.66, reload))
+		hand_l = hand_l.lerp(well.lerp(pouch, fetch), smoothstep(0.02, 0.16, reload) * (1.0 - smoothstep(0.82, 0.96, reload)))
 	if held:
 		var neck := pos[NECK] - up * 0.03 + fwd * maxf(0.15, torso.half.x + 0.04)
 		hand_r = hand_r.lerp(neck + right * 0.09 + UP * sin(time * 31.0) * 0.03, 0.95)
@@ -1177,16 +1248,22 @@ func muzzle() -> Vector3:
 	return global_position + gun_at * Vector3(hold.tip, 0.066, 0)
 
 
+## True if this part of the body is bare skin rather than something worn.
+func skinned(surface: int) -> bool:
+	var slots: PackedInt32Array = NewLook.body(model).slots
+	return surface < slots.size() and slots[surface] == Models.SKIN
+
+
 func hand() -> Vector3:
 	return global_position + pos[R_HAND]
 
 
 ## Full detail for close-ups, a lighter gun when seen from overhead.
 func close_up(on: bool) -> void:
-	if gun and kind == "player":
+	if gun and (kind == "player" or not on):
 		gun.mesh = Models.fetch("gun_" + weapon).mesh if on else Models.far("gun_" + weapon)
 	if mask:
-		mask.mesh = Models.fetch("mask_" + Wardrobe.LOOKS[model].mask).mesh if on else Models.far("mask_" + Wardrobe.LOOKS[model].mask)
+		mask.mesh = Models.fetch("mask_" + Wardrobe.mask().key).mesh if on else Models.far("mask_" + Wardrobe.mask().key)
 
 
 func fire_kick(power := 1.0) -> void:

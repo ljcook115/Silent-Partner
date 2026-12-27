@@ -5,19 +5,21 @@ extends RefCounted
 ## World positions are Vector2(x, z) in metres.
 
 const CELL := 0.5
-enum { FLOOR, WALL, GLASS, LOW, TALL, DRY, WINDOW }
+enum { FLOOR, WALL, GLASS, LOW, TALL, DRY, WINDOW, CAB }
 ## Height of each cell type, for ragdolls.
-const TOP := [0.0, 2.4, 2.4, 0.78, 2.0, 2.4, 0.4]
+const TOP := [0.0, 2.4, 2.4, 0.78, 2.0, 2.4, 0.4, 2.4]
 
 # Bit masks of cell types that stop a ray.
-const SEE_OVER := (1 << WALL) | (1 << TALL) | (1 << DRY)
+const SEE_OVER := (1 << WALL) | (1 << TALL) | (1 << DRY) | (1 << CAB)
 const SEE_CROUCHED := SEE_OVER | (1 << LOW)
 const STOP_BULLET := SEE_OVER | (1 << GLASS)
-const HARD := (1 << WALL) | (1 << TALL)      # what a bullet cannot punch through
+const HARD := (1 << WALL) | (1 << TALL) | (1 << CAB)      # what a bullet cannot punch through
 ## Half the thickness of each kind of wall: none, drywall, concrete, brick.
 const HALF := [0.25, 0.14, 0.25, 0.25]
 ## The chance that a wall between rooms, and one along a hallway, is drywall.
-const DRY_ODDS := Vector2(0.80, 0.66)
+const DRY_ODDS := Vector2(0.92, 0.80)
+## How much of a hit on drywall the pieces either side of it feel.
+const SPREAD := 0.4
 
 var W := 0
 var H := 0
@@ -44,6 +46,10 @@ var exit_area := -1
 var boss_area := -1
 var terminal := Vector2.ZERO
 var broken := {}                  # outer window cells that have been smashed
+var wear := PackedFloat32Array()  # how far gone each cell of drywall is. At 1 it comes down
+var gaps := {}                    # cells where a wall has come down
+var lifts: Array[Dictionary] = [] # the one you arrive in and the one you leave by, see _place_lift
+var cab := {}                     # every cell of both: shaft, doorway and floor -> which lift
 var rng := RandomNumberGenerator.new()
 var astar := AStarGrid2D.new()
 
@@ -67,6 +73,7 @@ func _build(s: int, n: int) -> bool:
 	area_at.resize(W * H); area_at.fill(-1)
 	door_at.resize(W * H); door_at.fill(-1)
 	reserved.resize(W * H); reserved.fill(0)
+	wear.resize(W * H); wear.fill(0.0)
 	for a in 2:
 		line[a].resize(W * H)
 		line[a].fill(0)
@@ -304,8 +311,11 @@ func _pick_rooms() -> bool:
 	start_area = first.id
 	exit_area = last.id
 	boss_area = boss.id
-	start = _place_pad(first)
-	exit = _place_pad(last)
+	for a: Dictionary in [first, last]:
+		if not _place_lift(a):
+			return false
+	start = lifts[0].pos
+	exit = lifts[1].pos
 	for a: Dictionary in rooms:
 		if a.kind != "":
 			continue
@@ -320,24 +330,79 @@ func _pick_rooms() -> bool:
 	return true
 
 
-## The lift pad sits against the wall of the room, as far from its doors as possible.
-func _place_pad(a: Dictionary) -> Vector2:
+## Builds a lift against an inside wall of the room, somewhere its doors have a clear way out, as far from the room's
+## own doors as possible. Seen from the wall it is five cells wide inside and four deep, with the shaft round three
+## sides of it and a doorway three cells wide in the fifth row. Returns false if it fits nowhere.
+func _place_lift(a: Dictionary) -> bool:
 	var r: Rect2i = a.rect
-	var best := Vector2i.ZERO
+	var best := {}
 	var best_d := -1.0
-	for c: Vector2i in [Vector2i(r.position.x + 2, r.get_center().y), Vector2i(r.end.x - 3, r.get_center().y),
-			Vector2i(r.get_center().x, r.position.y + 2), Vector2i(r.get_center().x, r.end.y - 3)]:
-		var d := 1e9
-		for door in _doors_of(a.id):
-			d = minf(d, Vector2(c - door.cell).length())
-		if d > best_d:
-			best_d = d
-			best = c
-	for z in range(best.y - 3, best.y + 4):
-		for x in range(best.x - 3, best.x + 4):
-			if _inside(Vector2i(x, z)):
-				reserved[z * W + x] = 1
-	return center(best)
+	for side in 4:
+		var out: Vector2i = [Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, 0)][side]
+		var along := Vector2i(absi(out.y), absi(out.x))
+		var axis := 0 if along.x else 1
+		var row: int = r.position[1 - axis] if out[1 - axis] > 0 else r.end[1 - axis] - 1
+		if row <= 1 or row >= (H if axis == 0 else W) - 2:
+			continue                         # that side is the outer glass
+		for i in range(r.position[axis] + 3, r.end[axis] - 3):
+			var back := along * i + Vector2i(absi(out.x), absi(out.y)) * row
+			var ok := true
+			for d in 9:
+				for k in range(-3, 4) if d < 5 else range(-1, 2):
+					var c: Vector2i = back + out * d + along * k
+					ok = ok and (d > 6 and not r.has_point(c) or r.has_point(c) and type[_ci(c)] == FLOOR and (d >= 5 or not reserved[_ci(c)]))
+			if not ok:
+				continue
+			var mid := back + out * 2
+			var d := 1e9
+			for door in _doors_of(a.id):
+				d = minf(d, Vector2(mid - door.cell).length())
+			# Doors that face the camera show best, and the middle of a wall looks most at home.
+			d += (5.0 if side == 0 else 0.0) - absf(i - r.get_center()[axis]) * 0.35
+			if d > best_d:
+				best_d = d
+				best = {"cell": mid, "pos": center(mid), "out": out, "along": along, "back": back}
+	if best.is_empty():
+		return false
+	var id := lifts.size()
+	best.merge({"open": 1.0, "want": 1.0, "shut": false, "doorway": [], "area": a.id})
+	for d in 9:
+		for k in range(-3, 4) if d < 5 else range(-2, 3):
+			var c: Vector2i = best.back + best.out * d + best.along * k
+			if not r.has_point(c):
+				continue
+			reserved[_ci(c)] = 1
+			if d >= 5:
+				continue
+			cab[c] = id
+			if absi(k) == 3 or d == 4 and absi(k) > 1:
+				type[_ci(c)] = CAB
+			elif d == 4:
+				best.doorway.append(c)
+	lifts.append(best)
+	_update_nav(r)
+	return true
+
+
+## Moves a lift's doors toward open or shut. Returns true on the step where the way in is blocked or cleared.
+func slide(i: int, dt: float) -> bool:
+	var l := lifts[i]
+	l.open = move_toward(l.open, l.want, dt / 0.6)
+	var now: bool = l.open < 0.45
+	if now == l.shut:
+		return false
+	l.shut = now
+	for c: Vector2i in l.doorway:
+		type[_ci(c)] = CAB if now else FLOOR
+	_reopen(l.doorway)
+	return true
+
+
+## True for somebody standing right inside a lift, clear of its doors.
+func aboard(i: int, p: Vector2) -> bool:
+	var l := lifts[i]
+	var d: Vector2 = p - l.pos
+	return absf(d.dot(Vector2(l.along))) < 1.2 and d.dot(Vector2(l.out)) < 0.55 and d.dot(Vector2(l.out)) > -1.3
 
 
 func _make_glass(edges: Dictionary) -> void:
@@ -402,7 +467,7 @@ func _make_materials() -> void:
 		type[z * W + W - 1] = WINDOW
 
 
-## Picks what one whole wall is made of. Lifts and server rooms are always behind something solid.
+## Picks what one whole wall is made of. Server rooms are always behind something solid, and a lift has a shaft of its own.
 func _make_line(axis: int, cells: Array[Vector2i]) -> void:
 	if cells.size() < 2:
 		return
@@ -414,7 +479,7 @@ func _make_line(axis: int, cells: Array[Vector2i]) -> void:
 			var a := area_at[_ci(q)] if _inside(q) else -1
 			if a >= 0:
 				hall += int(areas[a].corridor)
-				strong = strong or areas[a].kind in ["lift", "server"]
+				strong = strong or areas[a].kind == "server"
 	var odds := lerpf(DRY_ODDS.x, DRY_ODDS.y, clampf(float(hall) / cells.size(), 0.0, 1.0))
 	var kind := 1 if not strong and rng.randf() < odds else 3 if rng.randf() < 0.6 else 2
 	for c in cells:
@@ -548,9 +613,66 @@ func _along_wall(a: Dictionary, kind: String, length: int, depth: int, tall: boo
 			if r.size.y <= length:
 				continue
 			q = Rect2i(r.end.x - depth if side == 1 else r.position.x, rng.randi_range(r.position.y, r.end.y - length), depth, length)
-		if _put(a, kind, q, tall, side):
+		if _backed(q, side) and _put(a, kind, q, tall, side):
 			return true
 	return false
+
+
+## True if there is a wall all the way along behind something placed on this side of a room, rather than a doorway or
+## the mouth of another hallway. Sides count round from the north.
+func _backed(q: Rect2i, side: int) -> bool:
+	var back: Vector2i = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)][side]
+	for z in range(q.position.y, q.end.y):
+		for x in range(q.position.x, q.end.x):
+			var c := Vector2i(x, z) + back
+			if not q.has_point(c) and (ways.has(c) or not (shell(c) or type[_ci(c)] in [WALL, DRY, GLASS])):
+				return false
+	return true
+
+
+## Plants go where somebody would really stand one: tucked into a corner if there is one free, otherwise against a
+## stretch of wall well clear of every doorway and junction, and never close to another plant.
+func _plant(a: Dictionary) -> void:
+	var r: Rect2i = a.rect
+	var best := Vector2i(-1, -1)
+	var best_side := 0
+	var best_score := 2.0
+	for z in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			var c := Vector2i(x, z)
+			if type[_ci(c)] != FLOOR or reserved[_ci(c)] or not (x in [r.position.x, r.end.x - 1] or z in [r.position.y, r.end.y - 1]):
+				continue
+			var walls: Array[int] = []
+			for side in 4:
+				if _backed(Rect2i(c, Vector2i.ONE), side):
+					walls.append(side)
+			var corner := walls.size() == 2 and (walls[1] - walls[0]) % 2 == 1
+			if not corner and walls.size() != 1:
+				continue
+			var side: int = walls[0]
+			# The wall has to carry on either side of it, so it never stands at the mouth of a hallway.
+			var along := Vector2i(1, 0) if side % 2 == 0 else Vector2i(0, 1)
+			var ok := true
+			if not corner:
+				for k in range(-3, 4):
+					var q := c + along * k
+					ok = ok and (not r.has_point(q) or _backed(Rect2i(q, Vector2i.ONE), side))
+			var clear := 12.0
+			for w: Vector2i in ways:
+				clear = minf(clear, Vector2(w - c).length())
+			var lonely := 14.0
+			for f in furniture:
+				if f.kind == "plant":
+					lonely = minf(lonely, Vector2((f.rect as Rect2i).position - c).length())
+			if not ok or clear < 3.5 or lonely < 7.0:
+				continue
+			var score := (6.0 if corner else 0.0) + clear * 0.35 + lonely * 0.2 + rng.randf() * 3.0
+			if score > best_score:
+				best_score = score
+				best = c
+				best_side = side
+	if best.x >= 0:
+		_put(a, "plant", Rect2i(best, Vector2i.ONE), false, best_side)
 
 
 func _furnish(a: Dictionary) -> void:
@@ -560,7 +682,7 @@ func _furnish(a: Dictionary) -> void:
 	match a.kind:
 		"corridor":
 			for i in maxi(1, maxi(r.size.x, r.size.y) / 16):
-				_along_wall(a, "plant", 1, 1, false)
+				_plant(a)
 		"bullpen":
 			var ox := (r.size.x - 4) % 7 / 2 + 2
 			var oz := (r.size.y - 4) % 7 / 2 + 2
@@ -577,7 +699,7 @@ func _furnish(a: Dictionary) -> void:
 			s[1 - axis] = 3 if r.size[1 - axis] < 14 else 4
 			_put(a, "table", Rect2i(mid - s / 2, s))
 			_along_wall(a, "credenza", 4, 1, false)
-			_along_wall(a, "plant", 1, 1, false)
+			_plant(a)
 		"office", "boss":
 			var big: bool = a.kind == "boss"
 			var s := Vector2i(5, 2) if r.size.x >= r.size.y else Vector2i(2, 5)
@@ -588,7 +710,7 @@ func _furnish(a: Dictionary) -> void:
 			if big:
 				_along_wall(a, "bookshelf", 5, 1, true)
 				_along_wall(a, "bar", 4, 1, false)
-			_along_wall(a, "plant", 1, 1, false)
+			_plant(a)
 		"break":
 			_along_wall(a, "counter", 6, 2, false)
 			_along_wall(a, "vending", 2, 2, true)
@@ -614,10 +736,10 @@ func _furnish(a: Dictionary) -> void:
 					_put(a, "sofa", Rect2i(x, z + 5, 4, 2), false, 2)
 			_along_wall(a, "bar", 6, 1, false)
 			for i in 3:
-				_along_wall(a, "plant", 1, 1, false)
+				_plant(a)
 		"lift":
 			for i in 2:
-				_along_wall(a, "plant", 1, 1, false)
+				_plant(a)
 			_along_wall(a, "sofa", 4, 2, false)
 
 
@@ -641,7 +763,13 @@ func _place_lamps() -> void:
 		for j in nz:
 			for i in nx:
 				var p := (Vector2(r.position) + Vector2(r.size) * Vector2((i + 0.5) / nx, (j + 0.5) / nz)) * CELL
+				var c := cell_of(p)
+				if cab.has(c):
+					# Out from over the lift, which has a lamp of its own.
+					p = center(c + lifts[cab[c]].out * 5)
 				lamps.append({"pos": p, "color": color, "energy": energy, "range": 6.8, "corridor": a.corridor})
+	for l in lifts:
+		lamps.append({"pos": l.pos - Vector2(l.out) * 0.55, "color": Color(1.0, 0.86, 0.66), "energy": 0.85, "range": 4.4, "corridor": false})
 
 
 func _place_terminal() -> void:
@@ -696,6 +824,21 @@ func _update_nav(r: Rect2i) -> void:
 			var i := z * W + x
 			nav[i] = 0 if (type[i] | type[i - 1] | type[i + 1] | type[i - W] | type[i + W]
 				| type[i - W - 1] | type[i - W + 1] | type[i + W - 1] | type[i + W + 1]) else 1
+			if not nav[i] and not gaps.is_empty() and type[i] == FLOOR and _through_gap(x, z):
+				nav[i] = 1
+
+
+## Holes in walls are narrower than doorways. People still go through them, brushing the broken edges.
+func _through_gap(x: int, z: int) -> bool:
+	var near := false
+	for j in range(-1, 2):
+		for i in range(-1, 2):
+			var c := Vector2i(x + i, z + j)
+			if type[_ci(c)] == FLOOR:
+				near = near or gaps.has(c)
+			elif not (gaps.has(c + Vector2i(1, 0)) or gaps.has(c - Vector2i(1, 0)) or gaps.has(c + Vector2i(0, 1)) or gaps.has(c - Vector2i(0, 1))):
+				return false
+	return near
 
 
 func flood(from: Vector2i) -> PackedInt32Array:
@@ -859,14 +1002,83 @@ func shatter(at: Vector2i) -> Array[Vector2i]:
 	out.append(at)
 	for c in out:
 		type[_ci(c)] = FLOOR
-	for c in out:
+	_reopen(out)
+	return out
+
+
+## Cells have been opened up or closed off: work out again where people can walk.
+func _reopen(cells: Array) -> void:
+	for c: Vector2i in cells:
 		_update_nav(Rect2i(c, Vector2i.ONE).grow(1))
 		for z in range(c.y - 1, c.y + 2):
 			for x in range(c.x - 1, c.x + 2):
 				if _inside(Vector2i(x, z)):
-					if nav[z * W + x] and reach[z * W + x] < 0:
+					if nav[z * W + x] and reach.size() > z * W + x and reach[z * W + x] < 0:
 						reach[z * W + x] = 9999
-					astar.set_point_solid(Vector2i(x, z), nav[z * W + x] == 0)
+					if astar.is_in_bounds(x, z):
+						astar.set_point_solid(Vector2i(x, z), nav[z * W + x] == 0)
+
+
+# ------------------------------------------------------------ breaking walls
+
+## Drywall that can come down. The corners where walls meet are boxed in with studs and hold, and so do the frames
+## either side of a doorway and the wall behind a lift.
+func breakable(c: Vector2i) -> bool:
+	return _flimsy(c) and (_flimsy(c + Vector2i(1, 0)) or _flimsy(c - Vector2i(1, 0)) or _flimsy(c + Vector2i(0, 1)) or _flimsy(c - Vector2i(0, 1)) or _beside_gap(c))
+
+
+func _flimsy(c: Vector2i) -> bool:
+	if not _inside(c) or shell(c) or type[_ci(c)] != DRY:
+		return false
+	var e := Vector2i(1, 0)
+	var s := Vector2i(0, 1)
+	for q: Vector2i in [c + e, c - e, c + s, c - s]:
+		if ways.has(q) or cab.has(q):
+			return false
+	var x := _upright(c + e) or _upright(c - e)
+	var z := _upright(c + s) or _upright(c - s)
+	return not (x and z)
+
+
+func _upright(c: Vector2i) -> bool:
+	return _inside(c) and (type[_ci(c)] in [WALL, DRY, GLASS] or gaps.has(c)) and not shell(c)
+
+
+func _beside_gap(c: Vector2i) -> bool:
+	return gaps.has(c + Vector2i(1, 0)) or gaps.has(c - Vector2i(1, 0)) or gaps.has(c + Vector2i(0, 1)) or gaps.has(c - Vector2i(0, 1))
+
+
+## Knock a piece of drywall about. `force` 1 is enough to bring it down on its own, and the pieces beside it feel some.
+## Returns the cells that came down: always enough for somebody to walk through.
+func batter(c: Vector2i, force: float) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if not _inside(c) or type[_ci(c)] != DRY or wear.size() <= _ci(c):
+		return out
+	var ways_on: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	for d: Vector2i in [Vector2i.ZERO] + ways_on:
+		var q := c + d
+		if _inside(q) and type[_ci(q)] == DRY:
+			var most := 1.0 if d == Vector2i.ZERO and breakable(q) else 0.9
+			wear[_ci(q)] = maxf(wear[_ci(q)], minf(most, wear[_ci(q)] + force * (1.0 if d == Vector2i.ZERO else SPREAD)))
+	if wear[_ci(c)] < 0.999:
+		return out
+	out.append(c)
+	if not _beside_gap(c):
+		# On its own a piece is too narrow to get through, so the weaker one beside it comes down as well.
+		var mate := Vector2i.ZERO
+		for d in ways_on:
+			if _flimsy(c + d) and (mate == Vector2i.ZERO or wear[_ci(c + d)] > wear[_ci(c + mate)]):
+				mate = d
+		out.append(c + mate)
+	for q in out:
+		type[_ci(q)] = FLOOR
+		wear[_ci(q)] = 1.0
+		gaps[q] = true
+	for q in out:
+		for d in ways_on:
+			if _inside(q + d) and type[_ci(q + d)] == DRY:
+				wear[_ci(q + d)] = maxf(wear[_ci(q + d)], 0.3)
+	_reopen(out)
 	return out
 
 
@@ -874,6 +1086,6 @@ func random_point(area_id: int) -> Vector2:
 	var r: Rect2i = areas[area_id].rect
 	for i in 40:
 		var c := Vector2i(rng.randi_range(r.position.x, r.end.x - 1), rng.randi_range(r.position.y, r.end.y - 1))
-		if nav[_ci(c)] and reach[_ci(c)] >= 0:
+		if nav[_ci(c)] and reach[_ci(c)] >= 0 and not cab.has(c):
 			return center(c)
 	return center(nearest_nav(center(r.get_center())))

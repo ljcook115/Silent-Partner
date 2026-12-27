@@ -1,10 +1,8 @@
 class_name Look
 extends RefCounted
 ## One direction for the interface: its fonts, colours, and how every readout, prompt and button is drawn.
-## The game carries three, switched with F2 or from the menus: look_paper.gd, look_neon.gd and look_clean.gd.
+## The game uses look_neon.gd. look_paper.gd and look_clean.gd are earlier directions, kept but never loaded.
 ## hud.gd decides what there is to say, a Look decides how it appears and where.
-
-const COUNT := 3
 
 var title := "?"
 var line := ""
@@ -31,10 +29,6 @@ var time := 0.0
 var beat := 0.0                   # 1 on the kick drum, falling to 0
 ## Tests set this to a list to collect every piece of text drawn and the box it must stay in.
 static var trace: Variant = null
-
-
-static func make(i: int) -> Look:
-	return [LookPaper, LookNeon, LookClean][posmod(i, COUNT)].new()
 
 
 static func font(names: Array, weight := 400, italic := false) -> SystemFont:
@@ -162,7 +156,7 @@ func call_box(_c: Control, _who: String, _s: String, _shown: int, _clause: Strin
 	pass
 
 
-## How the radar is dressed: background, walls, thin walls, glass, furniture, ring colours for each alarm level.
+## How the radar is coloured: background, walls, thin walls, glass, furniture, and its ring at each alarm level.
 func map() -> Dictionary:
 	return {}
 

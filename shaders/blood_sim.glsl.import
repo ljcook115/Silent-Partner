@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://clyjdytjtcbsx"
+path="res://.godot/imported/blood_sim.glsl-84c8e71370f448e1f8bea81a378af2c3.res"
+
+[deps]
+
+source_file="res://shaders/blood_sim.glsl"
+dest_files=["res://.godot/imported/blood_sim.glsl-84c8e71370f448e1f8bea81a378af2c3.res"]
+
+[params]
+

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://ce1sq6kasjikd"
+path="res://.godot/imported/hair_leads.glsl-13703b85400ec5637e36e2a67f7a5376.res"
+
+[deps]
+
+source_file="res://shaders/hair_leads.glsl"
+dest_files=["res://.godot/imported/hair_leads.glsl-13703b85400ec5637e36e2a67f7a5376.res"]
+
+[params]
+

@@ -7,13 +7,13 @@ extends SceneTree
 const PRE := 45                  # frames before the cut, for the scene to settle
 const BAR := 107.4627            # frames in a bar at 134 beats a minute
 const BEAT := BAR / 4.0
-# shot: [bars, floor, seed, character, haircut, colour, camera height]
+# shot: [bars, floor, seed, character, camera height]
 const SHOTS := {
-	"call": [4, 1, 11, 0, 0, 0, 9.0], "cast": [4, 3, 5, 0, 0, 0, 9.0],
-	"drop": [1, 1, 11, 0, 0, 0, 12.0], "guns": [2, 3, 21, 0, 0, 0, 9.5], "snap": [1, 4, 8, 1, 0, 0, 9.0], "bat": [1, 3, 33, 3, 0, 0, 9.0],
-	"window": [1, 4, 17, 2, 2, 0, 10.0], "choke": [1, 2, 9, 0, 1, 0, 8.5], "roll": [1, 5, 41, 1, 2, 8, 9.0], "spray": [1, 6, 6, 2, 2, 0, 10.0],
-	"body": [2, 3, 14, 1, 0, 0, 10.0], "bull": [1, 4, 25, 3, 0, 0, 9.0], "bar": [1, 5, 12, 3, 0, 0, 8.5], "throw": [1, 6, 30, 1, 3, 0, 8.5],
-	"deal": [2, 4, 40, 1, 3, 0, 9.0], "title": [4, 3, 5, 3, 0, 0, 9.0],
+	"call": [4, 1, 11, 0, 9.0], "cast": [4, 3, 5, 0, 9.0],
+	"drop": [1, 1, 11, 0, 12.0], "guns": [2, 3, 21, 0, 9.5], "snap": [1, 4, 8, 1, 9.0], "bat": [1, 3, 33, 3, 9.0],
+	"window": [1, 4, 17, 2, 10.0], "choke": [1, 2, 9, 0, 8.5], "roll": [1, 5, 41, 1, 9.0], "spray": [1, 6, 6, 2, 10.0],
+	"body": [2, 3, 14, 1, 10.0], "bull": [1, 4, 25, 3, 9.0], "bar": [1, 5, 12, 3, 8.5], "throw": [1, 6, 30, 1, 8.5],
+	"deal": [2, 4, 40, 1, 9.0], "title": [4, 3, 5, 3, 9.0],
 }
 const LEN := {"guns": 9.0, "spray": 7.0, "body": 9.0, "bull": 7.0, "deal": 8.0}
 
@@ -67,9 +67,8 @@ func _open() -> void:
 	var q: Array = SHOTS[shot]
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Music"), true)
 	main.partner = q[3]
-	Wardrobe.picked[Wardrobe.PARTNERS[q[3]].model] = [q[4], q[5]]
-	main.hud.wear(1)
-	main.height = q[6]
+	Wardrobe.picked = [0, 0]         # the bull, whatever was last saved
+	main.height = q[4]
 	main.told = {"reel": 1, "take": 1, "heavy": 1}
 	if shot in ["cast", "title"]:
 		main._title()
@@ -291,16 +290,16 @@ func _say(when: int, g: Sim.Guard, line: String, mood: int) -> void:
 		main.sound.say(g.type, g.id, g.pos, line, mood)
 
 
-## The four of them, a bar each, with a change of hair on every beat.
+## The four of them, a bar each. The Broker's mask changes colour on every beat.
 func _dress(bar: int, beat: int) -> void:
-	var key := bar * 10 + beat if shot == "cast" else 0
+	var who := clampi(bar, 0, 3) if shot == "cast" else 3
+	if shot == "title" or who != 3:
+		beat = 0
+	var key := who * 10 + beat
 	if done.has(key):
 		return
 	done[key] = true
-	var who := clampi(bar, 0, 3) if shot == "cast" else 3
-	var model: String = Wardrobe.PARTNERS[who].model
-	var cuts: Array = [[[0, 0], [3, 0], [2, 1], [4, 5]], [[0, 0], [2, 8], [3, 6], [4, 7]], [[0, 0], [1, 0], [2, 0], [4, 7]], [[0, 0], [0, 1], [0, 2], [0, 4]]][who]
-	Wardrobe.picked[model] = cuts[beat]
+	Wardrobe.picked = [0, [0, 1, 2, 4][beat]]
 	name_ = Wardrobe.PARTNERS[who].name
 	var old: Figure = main.hero
 	main.partner = who

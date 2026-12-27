@@ -19,77 +19,70 @@ const PARTNERS := [
 	{"model": "player_bull", "name": "The Broker", "line": "Rubber bull mask, varsity jacket. The market only goes up.", "gun": "bat", "arm": "Baseball bat"},
 ]
 
-## The haircuts each of them can choose between (grown by tools/Groom.cs). The first is the usual one.
-const CUTS := {
-	"player_suit": ["long", "slick", "curtain", "knot", "pony", "side"],
-	"player_red": ["quiff", "tousle", "mohawk", "mullet", "curtain", "buzz"],
-	"player_coat": ["coil", "afro", "locs", "fade", "mohawk", "buzz"],
-}
-## live: simulated strand by strand. spread and frizz: how loosely strands stand round each guide hair.
+## How each of them wears their hair, and its colour: a name from DYES. The Broker's is under his mask.
+const CUT := {"player_suit": "knot", "player_red": "mohawk", "player_coat": "fade"}
+const DYE := {"player_suit": "Ink", "player_red": "Natural", "player_coat": "Silver"}
+## How the older hair behind F3 draws each cut. spread and frizz: how loosely strands stand round each guide hair.
 const STYLES := {
-	"long": {"name": "Swept back", "live": true, "stiff": 1.0, "gloss": 1.4},
-	"slick": {"name": "Slicked", "gloss": 1.8, "frizz": 0.0005},
-	"curtain": {"name": "Curtains", "live": true, "stiff": 1.3, "gloss": 1.3},
-	"knot": {"name": "Top knot", "gloss": 1.4, "frizz": 0.0008},
-	"pony": {"name": "Ponytail", "live": true, "stiff": 0.8, "gloss": 1.4},
-	"side": {"name": "Side parting", "gloss": 1.2},
-	"quiff": {"name": "Quiff", "gloss": 1.1, "spread": 0.0021, "frizz": 0.0008},
-	"tousle": {"name": "Slept in it", "gloss": 0.9, "frizz": 0.0013},
-	"mohawk": {"name": "Mohawk", "gloss": 0.9, "spread": 0.0020, "frizz": 0.0008},
-	"mullet": {"name": "Mullet", "live": true, "stiff": 1.4, "gloss": 1.0},
-	"buzz": {"name": "Buzz cut", "gloss": 0.6, "spread": 0.0016, "frizz": 0.0003},
-	"coil": {"name": "Coils", "gloss": 0.8, "spread": 0.0030, "frizz": 0.0022},
-	"afro": {"name": "Afro", "gloss": 0.7, "spread": 0.0036, "frizz": 0.0034},
-	"locs": {"name": "Locs", "live": true, "stiff": 0.9, "gloss": 0.7, "spread": 0.0012, "frizz": 0.0006},
-	"fade": {"name": "Skin fade", "gloss": 0.8, "spread": 0.0024, "frizz": 0.0016},
+	"knot": {"gloss": 1.4, "frizz": 0.0008},
+	"mohawk": {"gloss": 0.9, "spread": 0.0020, "frizz": 0.0008},
+	"fade": {"gloss": 0.8, "spread": 0.0024, "frizz": 0.0016},
 }
-## [name, at the roots, at the tips, whether the beard matches]. The first keeps the colour they were born with.
-const DYES := [["Natural", "", "", true], ["Ink", "060505", "120f10", true], ["Chestnut", "241208", "4a2812", true], ["Copper", "3c1407", "8a3812", true],
-	["Straw", "5a3f1c", "a88347", true], ["Silver", "5c5b5a", "a3a29f", true], ["Bleach", "4a3a22", "e3d6b4", false], ["Oxblood", "24040a", "7a0f20", false], ["Cobalt", "06102c", "1a47a8", false]]
-## The Broker's hair is under a mask, so he picks the mask's hide instead: [name, hide, where worn, forelock, muzzle].
-const HIDES := [["Chestnut", "4a2b1b", "7a4a30", "3b2116", "8f6a58"], ["Black Angus", "141315", "3a383c", "0a0a0b", "4a4244"], ["Charolais", "cfc3ac", "efe6d2", "b8a888", "c89a88"],
-	["Red Poll", "6e1c10", "a03a24", "52120a", "a87060"], ["Gilt", "a87c2c", "e8c670", "8a6220", "c9a24e"]]
+## [at the roots, at the tips]. Natural keeps the colour they were born with.
+const DYES := {"Natural": [], "Ink": ["060505", "120f10"], "Silver": ["4c4c4e", "8d8e92"]}
+## The Broker's masks. coat: the fur grown on it (models/hair/player_bull@<coat>.strips), "" for bare rubber.
+## hides: the colours it comes in, as [name, hide, where worn, forelock, muzzle].
+const MASKS := [
+	{"key": "bull", "name": "Bull", "coat": "fur", "hides": [["Chestnut", "4a2b1b", "7a4a30", "3b2116", "8f6a58"], ["Black Angus", "141315", "3a383c", "0a0a0b", "4a4244"], ["Charolais", "cfc3ac", "efe6d2", "b8a888", "c89a88"],
+		["Red Poll", "6e1c10", "a03a24", "52120a", "a87060"], ["Gilt", "a87c2c", "e8c670", "8a6220", "c9a24e"]]},
+]
 
-## What the player has picked: model -> [haircut or 0, dye or hide]. Saved with the game.
-static var picked := {}
-
-
-static func pick(model: String) -> Array:
-	return picked.get(model, [0, 0])
+## What the player has picked for the Broker: [which mask, which of its hides]. Saved with the game.
+static var picked := [0, 0]
 
 
-## How many choices there are of each: [haircuts, colours].
-static func range_of(model: String) -> Array:
-	return [CUTS[model].size(), DYES.size()] if CUTS.has(model) else [1, HIDES.size()]
+static func mask() -> Dictionary:
+	return MASKS[picked[0]]
 
 
-static func names_of(model: String) -> Array:
-	var p := pick(model)
-	return [STYLES[CUTS[model][p[0]]].name, DYES[p[1]][0]] if CUTS.has(model) else ["", HIDES[p[1]][0]]
+static func hide_now() -> Array:
+	return mask().hides[picked[1]]
+
+
+## Another mask (0) or another colour of it (1).
+static func change(which: int, by: int) -> void:
+	if which == 0:
+		picked = [posmod(picked[0] + by, MASKS.size()), 0]
+	else:
+		picked = [picked[0], posmod(picked[1] + by, mask().hides.size())]
+
+
+## Puts back a saved choice, whatever has been added or taken away since.
+static func restore(was: Array) -> void:
+	picked = [0, 0]
+	if was.size() == 2 and was[0] is int and was[1] is int:
+		picked[0] = clampi(was[0], 0, MASKS.size() - 1)
+		picked[1] = clampi(was[1], 0, mask().hides.size() - 1)
 
 
 ## Everything Hair needs to draw this person's hair.
 static func haircut(model: String) -> Dictionary:
 	var l: Dictionary = LOOKS[model].hair.duplicate()
-	if CUTS.has(model):
-		var p := pick(model)
-		l.style = CUTS[model][p[0]]
+	if CUT.has(model):
+		l.style = CUT[model]
 		l.merge(STYLES[l.style], true)
-		var dye: Array = DYES[p[1]]
-		if dye[1] != "":
-			if not dye[3]:
-				l.beard_root = Color(l.root)
-				l.beard_tip = Color(l.tip)
-			l.root = dye[1]
-			l.tip = dye[2]
+		var dye: Array = DYES[DYE[model]]
+		if not dye.is_empty():
+			l.root = dye[0]
+			l.tip = dye[1]
 	l.root = Color(l.root)
 	l.tip = Color(l.tip)
 	return l
 
 
-## Parts of the bull mask to paint, for Models.gun.
-static func hide(model: String) -> Dictionary:
-	var h: Array = HIDES[pick(model)[1]]
+## Parts of the mask to paint, for Models.gun.
+static func hide() -> Dictionary:
+	var h := hide_now()
 	return {1: [1, h[1], 0.62 if h[0] != "Gilt" else 0.3, 0.0 if h[0] != "Gilt" else 0.6, h[2], 0.8], 4: [1, h[3], 0.70, 0.0, h[2], 0.6], 2: [1, h[4], 0.44, 0.0, h[2], 0.7]}
 
 
@@ -119,7 +112,7 @@ const LOOKS := {
 		"wear": {4: ["field", "0e0f11", LEATHER, 1.0], 5: ["field", "101113", COTTON, 1.0], 2: ["", "77736b", COTTON, 0.0], 6: ["shoes3", "0c0c0e", LEATHER, 0.0], 13: ["", "111316", ARMOUR, 0.0]},
 	},
 	"player_bull": {
-		"skin": "skin_light", "tint": "ecd2c0", "eye": "eye_brown", "shadow": 0.4, "scalp": 0.9, "mask": "bull",
+		"skin": "skin_light", "tint": "ecd2c0", "eye": "eye_brown", "shadow": 0.4, "scalp": 0.9, "mask": true,
 		"hair": {"root": "120c08", "tip": "241810"},
 		"wear": {4: ["field", "7d1420", VARSITY, 1.0, "c9bd9f"], 5: ["field", "25324a", DENIM, 1.0], 2: ["field", "d8d4ca", COTTON, 1.0], 6: ["shoes3", "d9d4c8", LEATHER, 0.0]},
 	},
@@ -175,7 +168,7 @@ static func tex(name: String) -> Texture2D:
 
 ## Materials for each surface of a model, given what `Models.fetch` returned.
 static func dress(model: String, d: Dictionary) -> Array:
-	var key := "%s %s" % [model, pick(model)]
+	var key := model
 	if dressed.has(key):
 		return dressed[key]
 	var look: Dictionary = LOOKS[model]
@@ -189,8 +182,8 @@ static func dress(model: String, d: Dictionary) -> Array:
 			out.append(garment(w[0], Color(w[1]), w[2], d.means[i], w[3], Color(w[4]) if w.size() > 4 else Color.GRAY))
 			continue
 		match s:
-			Models.SKIN: out.append(_skin(look, hair, d))
-			Models.HAIR: out.append(cap(cut))
+			Models.SKIN: out.append(_skin(look, hair, d, 0.0 if NewLook.styled(model) else look.get("scalp", 0.0)))
+			Models.HAIR: out.append(NewLook.nothing() if NewLook.styled(model) else cap(cut))
 			Models.EYE: out.append(_eye(look.eye))
 			Models.BROW: out.append(_card(look.get("brow", "eyebrow001"), hair.darkened(0.25)))
 			Models.LASH: out.append(_card("lash", Color("0a0706")))
@@ -219,7 +212,7 @@ static func garment(t: String, tint: Color, fabric: int, mean: float, depth: flo
 	return m
 
 
-static func _skin(look: Dictionary, hair: Color, d: Dictionary) -> ShaderMaterial:
+static func _skin(look: Dictionary, hair: Color, d: Dictionary, scalp: float) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/flesh.gdshader")
 	m.set_shader_parameter("diff", tex(look.skin))
@@ -227,7 +220,7 @@ static func _skin(look: Dictionary, hair: Color, d: Dictionary) -> ShaderMateria
 	m.set_shader_parameter("tint", Color(look.tint))
 	m.set_shader_parameter("hair", hair)
 	m.set_shader_parameter("shadow", look.get("shadow", 0.0))
-	m.set_shader_parameter("scalp", look.get("scalp", 0.0))
+	m.set_shader_parameter("scalp", scalp)
 	m.set_shader_parameter("chrome", look.get("chrome", 0.0))
 	if d.has("mouth"):
 		m.set_shader_parameter("mouth", d.mouth)
@@ -257,7 +250,8 @@ static func _eye(name: String) -> StandardMaterial3D:
 static func _card(name: String, c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex(name)
-	m.albedo_color = c * 3.0
+	# The picture is dark, so it is lifted, but never so far that fair or silver brows glow.
+	m.albedo_color = c * minf(3.0, 0.40 / maxf(maxf(c.r, maxf(c.g, c.b)), 0.01))
 	m.albedo_color.a = 1.0
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED

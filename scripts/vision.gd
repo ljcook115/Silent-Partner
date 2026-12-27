@@ -56,6 +56,14 @@ func refresh() -> void:
 		look.set_shader_parameter("grid", grid)
 
 
+## A few cells have opened up or closed.
+func touch(cells: Array) -> void:
+	for c: Vector2i in cells:
+		var t := level.type[c.y * level.W + c.x]
+		img.set_pixelv(c, Color.WHITE if (Level.SEE_OVER >> t) & 1 or t == Level.WINDOW else Color.BLACK)
+	grid.update(img)
+
+
 func _doors() -> bool:
 	var changed := false
 	for i in level.doors.size():

@@ -61,15 +61,16 @@ func play(c: Control, h: Hud) -> void:
 	if arm and arm.size > 0 and p.alive:
 		var low := arm.mag <= maxi(2, arm.size / 5)
 		if g > 0.01:
-			var gap := minf(0.16, 2.4 / arm.size)
+			var gap := minf(0.16, 3.6 / arm.size)
+			var wide := minf(2.4, gap * 28.0)       # thinner when there are a lot of them
 			for i in arm.size:
 				var ang := PI * 0.5 + (i - (arm.size - 1) * 0.5) * -gap
 				var d := Vector2.from_angle(ang)
 				var on := i < arm.mag
 				if p.reload > 0.0:
 					on = float(i) / arm.size < maxf(float(arm.mag) / arm.size, 1.0 - p.reload / p.reload_len)
-				c.draw_line(me + d * 50, me + d * (60 if on else 54), Color(0, 0, 0, 0.35 * g), 4.5, true)
-				c.draw_line(me + d * 50, me + d * (60 if on else 54), Color(RED if low else WHITE, g if on else 0.35 * g), 2.4, true)
+				c.draw_line(me + d * 50, me + d * (60 if on else 54), Color(0, 0, 0, 0.35 * g), wide + 2.1, true)
+				c.draw_line(me + d * 50, me + d * (60 if on else 54), Color(RED if low else WHITE, g if on else 0.35 * g), wide, true)
 		var m := c.get_local_mouse_position()
 		soft(c, bold, m + Vector2(22, 34), str(arm.mag), 19, Color(RED if low else WHITE, maxf(g, 0.55 if low else 0.0)))
 		if all > 0.0:

@@ -100,6 +100,7 @@ func _finish(r: Dictionary, s: Array) -> void:
 		m.set_shader_parameter("tint", Color(s[1]))
 		m.set_shader_parameter("tint2", Color(s[2]) if s[2] != "" else Color(s[1]))
 		m.set_shader_parameter("trim", Color(s[3]))
+		view.wreck.wire(m)
 		view.skins[key] = m
 	view._box(key, _at(r.axis, (r.a + r.b) * 0.5, LevelView.HT * 0.5, r.face - r.out * DEEP * 0.5), _size(r.axis, r.b - r.a, LevelView.HT, DEEP))
 
@@ -115,7 +116,7 @@ func _free(r: Dictionary) -> Array[Vector2]:
 				var c := Vector2i.ZERO
 				c[r.axis] = i
 				c[1 - r.axis] = r.row + k * int(r.out)
-				if level.type[c.y * level.W + c.x] == Level.TALL:
+				if level.type[c.y * level.W + c.x] == Level.TALL or level.cab.has(c):
 					open = false
 		if open and from < 0:
 			from = i
@@ -158,16 +159,21 @@ func _piece(r: Dictionary, along: float, k: int, y: float, lit := false) -> void
 	var back := {BOARD: "steel", SCREEN: "dark", CLOCK: "", WARNING: "", POSTER: "frame", DIPLOMA: "wood"}
 	var border: String = back.get(k, ["frame", "wood", "brass"][rng.randi() % 3])
 	var rim := 0.035 if k in [SCREEN, BOARD, POSTER] else 0.05
+	var parts := []
+	var hang := func(key: String, at: Vector3, size: Vector3) -> void:
+		view._box(key, at, size)
+		parts.append([key, view.batches[key].size() - 1])
 	if border != "":
-		view._box(border, _at(r.axis, along, y, r.face + out * 0.018), _size(r.axis, s.x + rim * 2.0, s.y + rim * 2.0, 0.036))
+		hang.call(border, _at(r.axis, along, y, r.face + out * 0.018), _size(r.axis, s.x + rim * 2.0, s.y + rim * 2.0, 0.036))
 	if k == BOARD:
-		view._box("steel", _at(r.axis, along, y - s.y * 0.5 - 0.05, r.face + out * 0.05), _size(r.axis, s.x * 0.8, 0.02, 0.09))
+		hang.call("steel", _at(r.axis, along, y - s.y * 0.5 - 0.05, r.face + out * 0.05), _size(r.axis, s.x * 0.8, 0.02, 0.09))
 	if lit:
-		view._box("brass", _at(r.axis, along, y + s.y * 0.5 + 0.13, r.face + out * 0.10), _size(r.axis, 0.5, 0.03, 0.05))
-		view._box("amber", _at(r.axis, along, y + s.y * 0.5 + 0.113, r.face + out * 0.10), _size(r.axis, 0.46, 0.006, 0.03))
+		hang.call("brass", _at(r.axis, along, y + s.y * 0.5 + 0.13, r.face + out * 0.10), _size(r.axis, 0.5, 0.03, 0.05))
+		hang.call("amber", _at(r.axis, along, y + s.y * 0.5 + 0.113, r.face + out * 0.10), _size(r.axis, 0.46, 0.006, 0.03))
 	var right := Vector3(out, 0, 0) if r.axis == 0 else Vector3(0, 0, -out)
 	var b := Basis(right * s.x, Vector3.UP * s.y, (Vector3(0, 0, out) if r.axis == 0 else Vector3(out, 0, 0)))
 	art.append([Transform3D(b, _at(r.axis, along, y, r.face + out * (0.040 if border != "" else 0.012))), Color(rng.randf(), k, s.x / s.y, 0)])
+	view.wreck.hung.append({"axis": r.axis, "along": along, "face": r.face, "out": out, "y": y, "size": s, "parts": parts, "art": art.size() - 1, "look": art[-1][1]})
 
 
 ## The firm's name in brass on the lift lobby's feature wall.
@@ -229,5 +235,7 @@ func _hang_all() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/art.gdshader")
 	n.material_override = m
+	view.sets["art"] = mm
+	view.art_mat = m
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	view.add_child(n)

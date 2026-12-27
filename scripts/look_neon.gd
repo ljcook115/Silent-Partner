@@ -219,8 +219,8 @@ func mark(c: CanvasItem, p: Vector2, what: String, amount: float) -> void:
 
 
 func map() -> Dictionary:
-	return {"round": true, "scale": 1.0, "ground": Color(DEEP, 0.92), "wall": Color("ff5fa2", 0.95), "dry": Color("b04be0", 0.8), "glass": Color(ICE, 0.7), "low": Color("5a2a86", 0.7), "tall": Color("8a3fc0", 0.8), "lit": Color("ff9ad0", 0.08),
-		"ring": [ICE, SUN, HOT], "calm": ICE, "me": Color.WHITE, "goal": SUN, "frame": "glow"}
+	return {"ground": Color(DEEP, 0.92), "wall": Color("ff5fa2", 0.95), "dry": Color("b04be0", 0.8), "glass": Color(ICE, 0.7), "low": Color("5a2a86", 0.7), "tall": Color("8a3fc0", 0.8), "lit": Color("ff9ad0", 0.08),
+		"ring": [ICE, SUN, HOT], "calm": ICE, "me": Color.WHITE, "goal": SUN}
 
 
 func sheet(c: Control, part: float) -> void:

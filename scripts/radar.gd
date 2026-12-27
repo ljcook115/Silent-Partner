@@ -1,6 +1,6 @@
 class_name Radar
 extends Control
-## Radar, dressed by the interface in use. The only place enemy sight cones are ever shown.
+## Radar. The only place enemy sight cones are ever shown.
 
 const R := 135.0
 const RAYS := 12
@@ -9,7 +9,7 @@ var map: ImageTexture
 var cones := {}
 var frame := 0
 var pulse := 0.0
-var dress := {}                  # colours and shape, from the interface in use
+var dress := {}                  # its colours, from Look.map()
 
 
 class Face:
@@ -38,18 +38,14 @@ func _init() -> void:
 	disc.add_child(face)
 
 
-## Dress the radar for the interface in use. See Look.map().
+## Colours the radar. See Look.map().
 func wear(d: Dictionary) -> void:
 	dress = d
-	scale = Vector2.ONE * float(d.scale)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = d.ground
-	if d.round:
-		sb.set_corner_radius_all(int(R))
-		sb.corner_detail = 24
+	sb.set_corner_radius_all(int(R))
+	sb.corner_detail = 24
 	disc.add_theme_stylebox_override("panel", sb)
-	if sim:
-		rebuild_map()
 
 
 func setup(s: Sim) -> void:
@@ -65,7 +61,7 @@ func rebuild_map() -> void:
 		for x in l.W:
 			var c := Color(0, 0, 0, 0)
 			match l.type[z * l.W + x]:
-				Level.WALL, Level.WINDOW: c = dress.wall
+				Level.WALL, Level.WINDOW, Level.CAB: c = dress.wall
 				Level.DRY: c = dress.dry
 				Level.GLASS: c = dress.glass
 				Level.LOW: c = dress.low
@@ -172,21 +168,8 @@ func _draw() -> void:
 		return
 	var col: Color = dress.ring[sim.tension()]
 	var m := Vector2(R, R)
-	match dress.frame:
-		"paper":
-			# A blueprint with a paper border, held down with tape.
-			for e: Array in [[Rect2(-9, -9, R * 2 + 18, 9)], [Rect2(-9, R * 2, R * 2 + 18, 9)], [Rect2(-9, 0, 9, R * 2)], [Rect2(R * 2, 0, 9, R * 2)]]:
-				draw_rect(e[0], col)
-			for q: Vector2 in [Vector2(-4, -4), Vector2(R * 2 + 4, -4)]:
-				draw_set_transform(q, -0.75 if q.x < 0.0 else 0.75)
-				draw_rect(Rect2(-30, -10, 60, 20), Color(0.93, 0.88, 0.68, 0.62))
-			draw_set_transform(Vector2.ZERO, 0.0)
-		"glow":
-			for i in 4:
-				draw_arc(m, R + i * 2.5, 0, TAU, 96, Color(col, 0.75 / (1.0 + i * 1.4)), 4.0, true)
-			for y in range(-int(R), int(R), 5):
-				var w := sqrt(R * R - y * y)
-				draw_line(m + Vector2(-w, y), m + Vector2(w, y), Color(0, 0, 0, 0.20), 1.0)
-		"none":
-			if col.a > 0.0:
-				draw_arc(m, R + 3.0, 0, TAU, 96, col, 3.0, true)
+	for i in 4:
+		draw_arc(m, R + i * 2.5, 0, TAU, 96, Color(col, 0.75 / (1.0 + i * 1.4)), 4.0, true)
+	for y in range(-int(R), int(R), 5):
+		var w := sqrt(R * R - y * y)
+		draw_line(m + Vector2(-w, y), m + Vector2(w, y), Color(0, 0, 0, 0.20), 1.0)

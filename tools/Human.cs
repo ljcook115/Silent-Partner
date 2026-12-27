@@ -224,16 +224,18 @@ public static partial class Human {
             for (int k = 1; k + 1 < f.Length; k++) { b.T.Add(id[0]); b.T.Add(id[k + 1]); b.T.Add(id[k]); } } return b;
     }
 
-    public static void Build(Person k, string dir) {
-        Load(); V[] m = Shape(k); List<V[]> fits = new List<V[]>(); List<Cloth> cs = new List<Cloth>(); HashSet<int> hide = new HashSet<int>();
+    static void Build(Person k, string dir) { Rest r; V[] m, bp, bn; double[][] bw; List<Bit> bits = Make(k, out r, out m, out bp, out bn, out bw); Groom(k, r, m, bp, bn, bw, bits, dir); Save(Path.Combine(dir, k.Name + ".bin"), bits, r, k); }
+    // The body, dressed and posed: one surface for each material, skin first.
+    static List<Bit> Make(Person k, out Rest r, out V[] m, out V[] bp, out V[] bn, out double[][] bw) {
+        Load(); m = Shape(k); List<V[]> fits = new List<V[]>(); List<Cloth> cs = new List<Cloth>(); HashSet<int> hide = new HashSet<int>();
         foreach (string[] w in k.Wear) { Cloth c = Wear(w[0]); cs.Add(c); fits.Add(Fit(c, m)); foreach (int d in c.Del) hide.Add(d); }
         // Metres, facing +X. Height is measured barefoot.
         double lo = 1e9, hi = -1e9; for (int i = 0; i < 13380; i++) { lo = Math.Min(lo, m[i].y); hi = Math.Max(hi, m[i].y); } double sc = k.Height / (hi - lo); Func<V, V> cv = delegate (V p) { return new V(p.z * sc, (p.y - lo) * sc, -p.x * sc); };
         for (int i = 0; i < m.Length; i++) m[i] = cv(m[i]); double low = 0; foreach (V[] f in fits) for (int i = 0; i < f.Length; i++) { f[i] = cv(f[i]); low = Math.Min(low, f[i].y); }
-        Rest r = Pose(k, m, low); List<Bit> bits = new List<Bit>(); V[] bp; double[][] bw; Settle(r, null, m, out bp, out bw);
-        List<int[]> bf = new List<int[]>(); for (int i = 0; i < Body.F.Count; i++) if (Body.G[i] == "body") bf.Add(Body.F[i]); V[] bn = Normals(bp, bf);
+        r = Pose(k, m, low); List<Bit> bits = new List<Bit>(); Settle(r, null, m, out bp, out bw);
+        List<int[]> bf = new List<int[]>(); for (int i = 0; i < Body.F.Count; i++) if (Body.G[i] == "body") bf.Add(Body.F[i]); bn = Normals(bp, bf); double[][] bone = bw;
         // Under clothes only the head, neck, chest opening and hands survive.
-        Func<int, bool> bare = delegate (int f) { if (Body.G[f] != "body") return false; double hidden = 0, limb = 0; foreach (int v in Body.F[f]) { if (hide.Contains(v)) hidden++; double[] g = bw[v]; limb += g[0] + g[1] * .6 + g[11] + g[12] + g[13] + g[14] + g[15] + g[16] + g[TOE] + g[TOE + 1] + g[5] + g[8] + g[6] * 1.0 + g[9] * 1.0; } int n = Body.F[f].Length; return hidden < n && limb / n < .5; };
+        Func<int, bool> bare = delegate (int f) { if (Body.G[f] != "body") return false; double hidden = 0, limb = 0; foreach (int v in Body.F[f]) { if (hide.Contains(v)) hidden++; double[] g = bone[v]; limb += g[0] + g[1] * .6 + g[11] + g[12] + g[13] + g[14] + g[15] + g[16] + g[TOE] + g[TOE + 1] + g[5] + g[8] + g[6] * 1.0 + g[9] * 1.0; } int n = Body.F[f].Length; return hidden < n && limb / n < .5; };
         bits.Add(Cut(Body, bp, bn, bp, bw, SKIN, bare));
         for (int c = 0; c < cs.Count; c++) {
             V[] p; double[][] w; Settle(r, cs[c], fits[c], out p, out w); V[] n = Normals(p, cs[c].O.F);
@@ -242,7 +244,7 @@ public static partial class Human {
                 Bit bit = Cut(cs[c].O, p, n, p, w, g.Key, delegate (int f) { return want.Contains(comp[f]) || comp[f] >= from; }); bit.Mean = Bright(cs[c].Tex, bit); bit.Tex = cs[c].Tex; bits.Add(bit); }
         }
         if (k.Fine) foreach (Bit b in bits) if (b.Mat == SKIN || b.Mat == JACKET || b.Mat == TROUSER) { Round(b); if (b.Mat != SKIN && b.T.Count < 60000) Round(b); } else if (b.Mat == SHIRT) for (int i = 0; i < b.P.Count; i++) b.P[i] = b.P[i] - b.N[i] * (.007 * Smooth(.0, .14, r.J[3].y - b.P[i].y)); // tucked in, so the rounder jacket stays outside it
-        Slim(k, r, bits); Finish(k, r, bits, bp, bw); Groom(k, r, m, bp, bn, bw, bits, dir); Save(Path.Combine(dir, k.Name + ".bin"), bits, r, k);
+        Slim(k, r, bits); Finish(k, r, bits, bp, bw); return bits;
     }
 
     static Dictionary<string, System.Drawing.Bitmap> pics = new Dictionary<string, System.Drawing.Bitmap>();

@@ -41,16 +41,17 @@ func _process(_dt: float) -> bool:
 			var seen := {}
 			for g in main.sim.guards:
 				var fig: Figure = main.figures[g.id]
-				if seen.has(g.type) or fig.gun == null:
+				if seen.has(g.gun) or fig.gun == null:
 					continue
-				seen[g.type] = true
+				seen[g.gun] = true
+				check(fig.weapon == g.gun, "a %s is seen holding the %s they were given" % [g.type, Sim.WEAPONS[g.gun].name])
 				main.seen[g.id] = 0.0
 				var had: int = main.sim.items.size()
 				main.sim._kill(g, "shot", Vector2.RIGHT, "chest", g.pos)
 				main._events()
 				main._weapons(0.016)
 				var it: Sim.Item = main.sim.items[-1] if main.sim.items.size() > had else null
-				check(it != null and it.arm.kind == g.type and it.arm.mag > 0 and main.item_nodes.has(it.id), "a %s leaves a loaded gun you can pick up" % g.type)
+				check(it != null and it.arm.kind == g.gun and it.arm.mag > 0 and main.item_nodes.has(it.id), "a %s leaves a loaded %s you can pick up" % [g.type, Sim.WEAPONS[g.gun].name])
 	if k == 23:
 		who += 1
 		if who == 3:

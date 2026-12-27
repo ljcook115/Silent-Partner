@@ -1,7 +1,7 @@
 class_name Overlay
 extends Control
 ## Everything drawn over the world: crosshair, what guards are thinking and saying, and what you could do next.
-## Only ever marks guards the player's character can actually see. How it all looks is up to the Look in use.
+## Only ever marks guards the player's character can actually see. How it all looks is up to the Look.
 
 const IVORY := Color("f4efe4")
 const BRASS := Color("e8b85c")
@@ -11,7 +11,6 @@ const RED := Color("ff2d43")
 var sim: Sim
 var cam: Camera3D
 var look: Look
-var hud: Hud
 var says: Array[Dictionary] = []     # lines being spoken: {who, text, mood, t, len}
 var sneak := 0.0
 var spread := 0.0
@@ -107,7 +106,7 @@ func _draw() -> void:
 			# Open to a finisher: a ring that runs down as they recover.
 			var c := at(g.pos, 0.9)
 			draw_arc(c, 40, 0, TAU, 40, Color(0, 0, 0, 0.45), 6.0, true)
-			draw_arc(c, 40, -PI / 2, -PI / 2 + TAU * clampf(g.reel / g.reel_len, 0.0, 1.0), 40, look.danger if not look is LookPaper else RED, 4.0, true)
+			draw_arc(c, 40, -PI / 2, -PI / 2 + TAU * clampf(g.reel / g.reel_len, 0.0, 1.0), 40, look.danger, 4.0, true)
 			continue
 		var talking := says.any(func(q: Dictionary) -> bool: return q.who == g)
 		if talking:
@@ -138,7 +137,7 @@ func _draw() -> void:
 		goal = sim.target.pos
 	elif sim.need_intel:
 		goal = sim.level.terminal
-	if goal != Vector2.INF and not (look is LookClean and hud.goal_k > 0.2):
+	if goal != Vector2.INF:
 		var s := at(goal, 0.5)
 		var box := Rect2(Vector2(60, 60), view - Vector2(120, 120))
 		if not box.has_point(s):

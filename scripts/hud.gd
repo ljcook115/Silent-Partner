@@ -11,8 +11,7 @@ signal title_pressed
 signal quit_pressed
 signal perk_chosen(key: String)
 signal volume_changed(bus: String, value: float)
-signal look_changed(by: int)
-signal hair_changed(which: int, by: int)
+signal mask_changed(which: int, by: int)
 signal syllable(who: String)
 signal call_ended
 
@@ -24,13 +23,11 @@ const CONTROLS := [
 	["Move", [["WASD", "Move"], ["Shift / C", "Sneak, or toggle it"], ["Space", "Vault a desk, or dodge roll"], ["Into a wall", "Take cover. Aim to lean out"]]],
 	["Shoot", [["Left click", "Fire, or swing the bat"], ["Right click", "Aim. At the floor in front of them: legs"], ["R", "Reload"], ["X  1  2", "Switch weapon"], ["G", "Throw what you're holding"]]],
 	["Hand to hand", [["F, unseen", "Neck snap. Choke if you sneak up"], ["F face to face", "Strike. Three make a combo"], ["F while reeling", "Finisher: kick, throw or suplex"]]],
-	["Other", [["E", "Take a weapon, drag a body, copy files"], ["Q", "Toss a coin to lure guards"], ["Mouse wheel", "Camera height"], ["V", "Show the job and your kit"], ["F2", "Change the interface"], ["F1", "Lighting window"], ["Esc", "Pause"]]],
+	["Other", [["E", "Take a weapon, drag a body, copy files"], ["Q", "Toss a coin to lure guards"], ["Mouse wheel", "Camera height"], ["F3", "Old or new character models"], ["F1", "Lighting window"], ["Esc", "Pause"]]],
 ]
 
 var sim: Sim
-var look: Look = Look.make(1)
-var skin := 1                    # which Look is in use
-var redo := Callable()           # shows the open menu again, after the look changes
+var look: Look = LookNeon.new()
 var radar := Radar.new()
 var overlay := Overlay.new()
 var board := Control.new()       # everything the look draws during play
@@ -42,7 +39,7 @@ var hurt_flash := 0.0
 var volumes := {"Music": 0.8, "Fx": 0.9}
 var beat := 0.0                  # the music's pulse, from main.gd
 
-# What there is to show, read by the looks. Values ending in _k fade between 0 and 1.
+# What there is to show, read by the look. Values ending in _k fade between 0 and 1.
 var floor_no := 1
 var clause := ""
 var target_text := ""
@@ -56,18 +53,15 @@ var card_k := 0.0
 var card_age := 9.0
 var swing := 0.0                 # switching weapons
 var kick := 0.0                  # firing
-var goal_k := 0.0                # the job has just changed
-var goal_t := 0.0
-var gun_k := 0.0                 # the gun matters right now
-var gun_t := 0.0
-var peek := false                # V held
-var peek_k := 0.0
 var streak := 0                  # people put down in quick succession
 var streak_age := 9.0
 var streak_k := 0.0
 var hand_was := 0
 var mag_was := 0
-var goals_was := ""
+# Nothing sets these any more. They are here so that look_clean.gd, which the game no longer uses, still compiles.
+var goal_k := 0.0
+var gun_k := 0.0
+var peek_k := 0.0
 
 var faces: Array[Button] = []
 var picked := 0
@@ -75,7 +69,9 @@ var l_partner: Label
 var l_partner2: Label
 var l_arm: Label
 var arm_art: TextureRect
-var looks_box: VBoxContainer
+var mask_box: VBoxContainer      # the Broker's choices, beside his portrait
+var l_mask: Label
+var l_hide: Label
 var bench: Node3D                # the gun on the workbench
 var bench_key := ""
 var bench_t := 0.0
@@ -111,20 +107,9 @@ func _ready() -> void:
 	play_ui.add_child(overlay)
 	play_ui.add_child(radar)
 	play_ui.add_child(board)
-	overlay.hud = self
-	wear(skin)
-
-
-## Change the whole interface to another direction.
-func wear(i: int) -> void:
-	skin = posmod(i, Look.COUNT)
-	look = Look.make(skin)
 	overlay.look = look
 	radar.wear(look.map())
-	var r := Radar.R * 2.0 * radar.scale.x
-	_pin(radar, Control.PRESET_BOTTOM_RIGHT, Vector2(-r - 36, -r - 36))
-	if redo.is_valid() and screen:
-		redo.call()
+	_pin(radar, Control.PRESET_BOTTOM_RIGHT, Vector2.ONE * (-Radar.R * 2.0 - 36))
 
 
 # ------------------------------------------------------------------ pieces
@@ -175,8 +160,7 @@ func _paint(b: Button, primary: bool, side: float, painter: Callable) -> void:
 	for sig: Signal in [b.mouse_entered, b.mouse_exited, b.focus_entered, b.focus_exited, b.button_down, b.button_up]:
 		sig.connect(fresh)
 	fresh.call()
-	if look is LookNeon:
-		get_tree().process_frame.connect(back.queue_redraw)
+	get_tree().process_frame.connect(back.queue_redraw)
 
 
 func _button(parent: Node, text: String, cb: Callable, primary := false, wide := 330.0) -> Button:
@@ -189,40 +173,33 @@ func _button(parent: Node, text: String, cb: Callable, primary := false, wide :=
 	b.custom_minimum_size = Vector2(wide, 50)
 	b.pressed.connect(cb)
 	parent.add_child(b)
-	_paint(b, primary, 0.0 if look is LookClean else 26.0, func(c: Control, st: int) -> void: look.button(c, st, primary))
+	_paint(b, primary, 26.0, func(c: Control, st: int) -> void: look.button(c, st, primary))
 	return b
 
 
-## "Hair  < Quiff >": steps through a list. `value` returns the words to show now.
-func _chooser(parent: Node, what: String, value: Callable, step: Callable) -> void:
+## "Mask" over "< Bull >": steps through a list. Returns the label for the name between the arrows.
+func _chooser(parent: Node, what: String, step: Callable) -> Label:
+	_label(parent, look.heading(what), 16, look.dim, look.bold).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 4)
 	parent.add_child(h)
-	_label(h, look.heading(what), 17, look.dim, look.bold).custom_minimum_size.x = 104
-	var shown := Label.new()
 	var arrow := func(sign_: String, by: int) -> void:
 		var b := Button.new()
 		b.text = sign_
 		b.add_theme_font_override("font", look.bold)
 		b.add_theme_font_size_override("font_size", 20)
 		b.custom_minimum_size = Vector2(34, 30)
-		b.pressed.connect(func() -> void:
-			step.call(by)
-			if is_instance_valid(shown):
-				shown.text = look.heading(value.call()))
+		b.pressed.connect(func() -> void: step.call(by))
 		h.add_child(b)
 		_paint(b, false, 0.0, func(c: Control, st: int) -> void:
 			if st > 0:
 				c.draw_rect(Rect2(Vector2(2, 2), c.size - Vector2(4, 4)), Color(look.accent, 0.9), false, 2.0))
 	arrow.call("<", -1)
-	shown.text = look.heading(value.call())
-	shown.add_theme_font_override("font", look.bold)
-	shown.add_theme_font_size_override("font_size", 19)
-	shown.add_theme_color_override("font_color", look.text)
-	shown.custom_minimum_size.x = 190
+	var shown := _label(h, "", 19, look.text, look.bold)
+	shown.custom_minimum_size.x = 170
 	shown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	h.add_child(shown)
 	arrow.call(">", 1)
+	return shown
 
 
 # ---------------------------------------------------------------- in play
@@ -255,8 +232,6 @@ func brief(n: int, info: Dictionary) -> void:
 		jobs.append(file_text)
 	card_sub = ".  ".join(jobs)
 	card_age = 0.0
-	goal_t = 5.5
-	goals_was = str(goals())
 
 
 ## The jobs on this floor: [words, done, can be done now].
@@ -290,7 +265,7 @@ func _process(dt: float) -> void:
 	if bench:
 		bench_t += dt
 		bench.rotation = Vector3(0.10 * sin(bench_t * 0.7), 0.42 * sin(bench_t * 0.55), 0.05)
-	if screen and (look is LookNeon or not lines.is_empty()):
+	if screen:
 		for c in screen.get_children():
 			if c is Control:
 				c.queue_redraw()
@@ -307,28 +282,14 @@ func _process(dt: float) -> void:
 	if hand_was != p.hand:
 		hand_was = p.hand
 		swing = 1.0
-		gun_t = 2.0
 	if p.mag != mag_was:
 		if p.mag < mag_was:
 			kick = 1.0
 		mag_was = p.mag
-		gun_t = 2.0
-	if p.ads > 0.05 or p.reload > 0.0:
-		gun_t = maxf(gun_t, 0.8)
 	swing = move_toward(swing, 0.0, dt * 5.0)
 	kick = move_toward(kick, 0.0, dt * 9.0)
-	gun_t -= dt
-	gun_k = ease_.call(gun_k, gun_t > 0.0, 9.0, 2.5)
-	if str(goals()) != goals_was:
-		goals_was = str(goals())
-		goal_t = 4.0
-	goal_t -= dt
-	goal_k = ease_.call(goal_k, goal_t > 0.0, 4.0, 1.6)
-	peek_k = ease_.call(peek_k, peek, 8.0, 5.0)
 	streak_age += dt
 	streak_k = ease_.call(streak_k, streak_age < 1.9, 20.0, 3.0)
-	var quiet: float = look.map().get("quiet", 1.0)
-	radar.modulate.a = lerpf(radar.modulate.a, 1.0 if peek or sim.tension() > 0 else quiet, 1.0 - exp(-5.0 * dt))
 	board.queue_redraw()
 
 
@@ -338,7 +299,6 @@ func _process(dt: float) -> void:
 func show_call(what: Array, name_: String) -> void:
 	clear_screen()
 	play_ui.visible = false
-	redo = Callable()
 	screen = Control.new()
 	screen.set_anchors_preset(Control.PRESET_FULL_RECT)
 	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -458,18 +418,30 @@ func show_title(best: int, partner: int) -> void:
 	play_ui.visible = false
 	picked = partner
 	var v := _new_screen(look.share)
-	redo = func() -> void: show_title(best, picked)
 	_heading(v, "Silent Partner", 100, look.text)
-	_label(v, "Every floor is different. Every contract ends the same way.", 19 if look is LookPaper else 21, look.dim if look is LookPaper else look.accent)
+	_label(v, "Every floor is different. Every contract ends the same way.", 21, look.accent)
 	_gap(v, 8)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	v.add_child(row)
 	for i in Wardrobe.PARTNERS.size():
 		faces.append(_face(row, i))
+	mask_box = VBoxContainer.new()
+	mask_box.add_theme_constant_override("separation", 1)
+	mask_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(mask_box)
+	# Nothing to choose between until there is more than one animal.
+	var many := Wardrobe.MASKS.size() > 1
+	l_mask = null
+	if many:
+		l_mask = _chooser(mask_box, "Mask", func(by: int) -> void: mask_changed.emit(0, by))
+		_gap(mask_box, 10)
+	l_hide = _chooser(mask_box, "Colour" if many else "Mask colour", func(by: int) -> void: mask_changed.emit(1, by))
+	name_mask()
 	_gap(v, 2)
 	l_partner = _heading(v, "", 40, look.text)
 	l_partner2 = _label(v, "", 18, look.dim)
+	_gap(v, 0)
 	var kit := HBoxContainer.new()
 	kit.add_theme_constant_override("separation", 20)
 	v.add_child(kit)
@@ -481,11 +453,8 @@ func show_title(best: int, partner: int) -> void:
 	kit.add_child(arm_art)
 	l_arm = _label(kit, "", 17, look.text)
 	l_arm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	looks_box = VBoxContainer.new()
-	looks_box.add_theme_constant_override("separation", 2)
-	v.add_child(looks_box)
 	name_partner(partner)
-	_gap(v, 6)
+	_gap(v, 10)
 	_button(v, "Take the contract", func() -> void: start_pressed.emit(), true).grab_focus()
 	_button(v, "Controls", func() -> void: show_controls(func() -> void: show_title(best, picked)))
 	_button(v, "Quit", func() -> void: quit_pressed.emit())
@@ -499,6 +468,7 @@ func _face(parent: Node, i: int) -> Button:
 	b.icon = load("res://ui/face_%s.png" % Wardrobe.PARTNERS[i].model)
 	b.expand_icon = true
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	b.tooltip_text = Wardrobe.PARTNERS[i].name
 	b.pressed.connect(func() -> void:
 		if i != picked:
@@ -520,19 +490,18 @@ func name_partner(i: int) -> void:
 		faces[k].self_modulate = Color.WHITE if k == i else Color(0.72, 0.72, 0.76)
 		for c in faces[k].get_children():
 			c.queue_redraw()
-	for c in looks_box.get_children():
-		c.queue_free()
-	if Wardrobe.CUTS.has(p.model):
-		_chooser(looks_box, "Hair", func() -> String: return Wardrobe.names_of(p.model)[0], func(by: int) -> void: hair_changed.emit(0, by))
-		_chooser(looks_box, "Colour", func() -> String: return Wardrobe.names_of(p.model)[1], func(by: int) -> void: hair_changed.emit(1, by))
-	else:
-		_chooser(looks_box, "Mask", func() -> String: return Wardrobe.names_of(p.model)[1], func(by: int) -> void: hair_changed.emit(1, by))
-	_chooser(looks_box, "Interface", func() -> String: return look.title, func(by: int) -> void: look_changed.emit(by))
+	mask_box.visible = p.model == "player_bull"
+
+
+## The Broker's mask and its colour. Both change with the mask, since every animal has its own colours.
+func name_mask() -> void:
+	if l_mask:
+		l_mask.text = look.heading(Wardrobe.mask().name)
+	l_hide.text = look.heading(Wardrobe.hide_now()[0])
 
 
 func show_controls(back: Callable) -> void:
 	var v := _new_screen(1.0)
-	redo = func() -> void: show_controls(back)
 	_heading(v, "Controls", 72, look.text)
 	_gap(v, 12)
 	_controls(v)
@@ -541,8 +510,7 @@ func show_controls(back: Callable) -> void:
 
 
 func show_pause() -> void:
-	var v := _new_screen(minf(look.share, 0.47))
-	redo = show_pause
+	var v := _new_screen(0.47)
 	_heading(v, "On hold", 84, look.text)
 	_gap(v, 8)
 	_button(v, "Resume", func() -> void: resume_pressed.emit(), true).grab_focus()
@@ -551,9 +519,6 @@ func show_pause() -> void:
 	_button(v, "Restart floor", func() -> void: retry_pressed.emit())
 	_button(v, "Abandon contract", func() -> void: title_pressed.emit())
 	_gap(v, 12)
-	_chooser(v, "Interface", func() -> String: return look.title, func(by: int) -> void: look_changed.emit(by))
-	_label(v, look.line, 16, look.dim)
-	_gap(v, 6)
 	for bus: String in ["Music", "Fx"]:
 		var h := HBoxContainer.new()
 		v.add_child(h)
@@ -572,7 +537,6 @@ func show_pause() -> void:
 
 func show_dead(n: int) -> void:
 	var v := _new_screen(look.share)
-	redo = func() -> void: show_dead(n)
 	_heading(v, "Contract\nterminated", 92, look.danger)
 	_label(v, "Floor %d. You put down %d of them first." % [n, sim.stats.kills] if sim.stats.kills > 0 else "Floor %d. They didn't even have to stand up." % n, 21, look.text)
 	_gap(v, 18)
@@ -594,7 +558,6 @@ static func rating(s: Dictionary, t: float) -> Array:
 
 func show_clear(n: int, choices: Array) -> void:
 	var v := _new_screen(1.0)
-	redo = func() -> void: show_clear(n, choices)
 	var s := sim.stats
 	var r := rating(s, sim.time)
 	var top := HBoxContainer.new()
@@ -619,6 +582,8 @@ func show_clear(n: int, choices: Array) -> void:
 		row.add_child(c)
 		_label(c, q[0], 34, look.text, look.bold)
 		_label(c, q[1], 15, look.dim)
+	_gap(head, 10)
+	_going_up(head)
 	_workbench(top)
 	_gap(v, 16)
 	_label(v, look.heading("Choose one for the next floor"), 22, look.accent, look.bold)
@@ -629,6 +594,26 @@ func show_clear(n: int, choices: Array) -> void:
 		var b := _card(h, choices[i])
 		if i == 0:
 			b.grab_focus.call_deferred()
+
+
+## The guns coming up to the next floor.
+func _going_up(parent: Node) -> void:
+	var held: Array = sim.baggage().slots.filter(func(k: String) -> bool: return k != "")
+	_label(parent, look.heading("Going up with you"), 18, look.accent, look.bold)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	parent.add_child(h)
+	for k: String in held:
+		var t := TextureRect.new()
+		t.texture = Icons.picture(k)
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		t.custom_minimum_size = Vector2(96, 34)
+		t.modulate = look.text
+		h.add_child(t)
+		_label(h, Sim.WEAPONS[k].name, 18, look.text).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if not sim.own in held:
+		_label(parent, "Your %s will be waiting in the lift." % (Sim.WEAPONS[sim.own].name if sim.own != "bat" else "bat"), 16, look.dim)
 
 
 ## Your weapon on a dark cloth, with the attachment you are considering already fitted.

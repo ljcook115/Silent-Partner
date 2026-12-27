@@ -1,6 +1,8 @@
 * text=auto
 *.bin binary
 *.hair binary
+*.strips binary
+*.beard binary
 *.png binary
 *.wav binary
 *.blend binary

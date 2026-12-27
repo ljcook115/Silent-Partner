@@ -1,6 +1,7 @@
 shader_type spatial;
 // Office wall finishes, patterned in world space. The wall's structure shows only on its top edge.
 // mode: 0 paint, 1 two-tone paint, 2 veneer panels, 3 timber slats, 4 stone slabs, 5 fabric panels, 6 wainscot, 7 tile
+#include "damage.gdshaderinc"
 uniform int mode = 0;
 uniform vec3 tint : source_color = vec3(0.6);
 uniform vec3 tint2 : source_color = vec3(0.3);
@@ -44,6 +45,10 @@ void vertex() {
 }
 
 void fragment() {
+	vec2 hurt = texture(damage, (wp - normalize(wn) * 0.06).xz / extent).rg;
+	bool hollow = hurt.g < 0.25;
+	float gone = missing(hurt.r, wp);
+	if (hollow && gone > 0.0) discard;
 	vec3 an = abs(normalize(wn));
 	vec2 p = an.y > 0.6 ? wp.xz : vec2(an.x > an.z ? wp.z : wp.x, wp.y);
 	vec3 c = tint;
@@ -135,6 +140,29 @@ void fragment() {
 		c = mix(c, trim, base);
 		h = mix(h, 0.012 - 0.004 * smoothstep(0.078, 0.094, wp.y), base);
 		r = mix(r, 0.38, base);
+	}
+	if (hurt.r > 0.02 && an.y < 0.6) {
+		vec2 q = on_wall(wp);
+		// Cracks run out from the damage, then the finish comes away from whatever is under it.
+		vec2 crack = chunk(q * 6.5);
+		float line = (1.0 - smoothstep(0.010, 0.035, crack.x)) * smoothstep(0.10, 0.45, hurt.r);
+		c = mix(c * mix(1.0, 0.86 + 0.2 * crack.y, smoothstep(0.1, 0.4, hurt.r)), vec3(0.05, 0.045, 0.04), line * 0.8);
+		h -= line * 0.003;
+		float bare = hollow ? smoothstep(-0.13, -0.07, gone) : smoothstep(0.0, 0.05, hurt.r + (chunk(q * 9.0).y - 0.5) * 0.35 + (dnoise(q * 40.0) - 0.5) * 0.10 - 0.42 - 0.35 * smoothstep(0.1, 0.8, abs(wp.y - 1.3)));
+		vec3 under = vec3(0.66, 0.64, 0.59) * (0.86 + 0.2 * dnoise(q * 70.0));
+		if (hurt.g > 0.75) {
+			vec2 b = vec2(0.25, 0.0833);
+			float row = floor(q.y / b.y), x = q.x / b.x + 0.5 * mod(row, 2.0);
+			vec2 e = min(vec2(fract(x), fract(q.y / b.y)), 1.0 - vec2(fract(x), fract(q.y / b.y))) * b;
+			float grout = 1.0 - smoothstep(0.004, 0.011, min(e.x, e.y));
+			under = mix(vec3(0.25, 0.055, 0.03) * (0.6 + 0.7 * dhash(vec2(floor(x), row))), vec3(0.20, 0.19, 0.175), grout) * (0.8 + 0.4 * dnoise(q * 50.0));
+		} else if (!hollow) {
+			under = vec3(0.24, 0.225, 0.205) * (0.6 + 0.6 * dnoise(q * 26.0));
+		}
+		c = mix(c, under, bare);
+		h = mix(h, -0.012, bare);
+		r = mix(r, 0.94, max(bare, line));
+		spec = mix(spec, 0.15, bare);
 	}
 	ALBEDO = c;
 	ROUGHNESS = clamp(r, 0.05, 1.0);

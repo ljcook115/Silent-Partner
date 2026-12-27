@@ -280,7 +280,7 @@ func _controls() -> bool:
 		o.free()
 		for s: Array in Lighting.SECTIONS:
 			for r: Array in s[1]:
-				if r[0] != "flash_energy" and r[0] != "led_pulse":  # only visible on a shot or a beat
+				if not r[0] in ["flash_energy", "led_pulse", "blood_shine", "blood_pulse"]:  # only visible on a shot, a beat or a body
 					queue.append(r)
 		wait = 30
 		return false

@@ -43,11 +43,10 @@ func _initialize() -> void:
 	for i in who.size():
 		var f: Figure
 		if who[i].begins_with("player_"):
-			# player_suit#2/3 wears the third haircut in the fourth colour
-			var cut := who[i].split("#")
-			Figure.partner = cut[0]
-			if cut.size() > 1:
-				Wardrobe.picked[cut[0]] = [int(cut[1].split("/")[0]), int(cut[1].split("/")[1]) if "/" in cut[1] else 0]
+			# player_bull#1/2 wears the second mask in its third colour
+			var pick := who[i].get_slice("#", 1).split("/") if "#" in who[i] else PackedStringArray(["0"])
+			Wardrobe.picked = [int(pick[0]), int(pick[1]) if pick.size() > 1 else 0]
+			Figure.partner = who[i].get_slice("#", 0)
 			f = Figure.new("player")
 		else:
 			var p := who[i].split(":")
