@@ -19,6 +19,7 @@ var hit_mark := 0.0
 var reflex := 0.0
 var seen := {}                       # guard id -> seconds since last in view
 var pings: Array[Dictionary] = []    # footsteps heard through walls
+var pops: Array[Dictionary] = []     # points from people who have just gone down: {pos, text, t}
 
 
 func _init() -> void:
@@ -32,6 +33,9 @@ func _process(dt: float) -> void:
 	for p in pings:
 		p.t += dt * 1.8
 	pings = pings.filter(func(p: Dictionary) -> bool: return p.t < 1.0)
+	for q in pops:
+		q.t += dt
+	pops = pops.filter(func(q: Dictionary) -> bool: return q.t < 1.1)
 	for q in says:
 		q.t += dt
 	says = says.filter(func(q: Dictionary) -> bool: return q.t < q.len and q.who.alive)
@@ -45,6 +49,10 @@ static func exposure(p: Sim.Player) -> float:
 
 func ping(p: Vector2, strength: float) -> void:
 	pings.append({"pos": p, "t": 0.0, "k": strength})
+
+
+func pop(p: Vector2, n: int) -> void:
+	pops.append({"pos": p, "text": "+%s" % Look.commas(n), "t": 0.0})
 
 
 func at(p: Vector2, y := 1.0) -> Vector2:
@@ -122,6 +130,8 @@ func _draw() -> void:
 		elif g == sim.target:
 			look.mark(self, s, "target", 0.0)
 	_speech()
+	for q in pops:
+		look.points(self, at(q.pos, 1.8), q.text, q.t, minf(1.0, (1.1 - q.t) * 3.5))
 	# Sneaking up on people is a choice, so how lit you are only shows while you make it.
 	sneak = move_toward(sneak, 1.0 if p.crouch and p.alive and not fight else 0.0, get_process_delta_time() * 4.0)
 	if sneak > 0.0:
@@ -154,31 +164,32 @@ func _draw() -> void:
 	var it := sim.item_near()
 	_items(p, it)
 	var how := sim.melee_kind(victim) if victim else ""
+	var use := Keys.label("use")
 	if p.lock > 0.0:
 		return
 	if Sim.FINISHERS.has(how):
-		look.finisher(self, at(victim.pos, 0.5) + Vector2(0, 66), "F", Sim.FINISHERS[how].name, clampf(victim.reel / victim.reel_len, 0.0, 1.0))
+		look.finisher(self, at(victim.pos, 0.5) + Vector2(0, 66), Keys.label("melee"), Sim.FINISHERS[how].name, clampf(victim.reel / victim.reel_len, 0.0, 1.0))
 	elif how != "":
-		look.prompt(self, at(victim.pos, 0.5) + Vector2(0, 44), "F", ("Choke" if p.crouch or p.kind() == "bat" else "Snap neck") if how == "silent" else "Strike")
+		look.prompt(self, at(victim.pos, 0.5) + Vector2(0, 44), Keys.label("melee"), ("Choke" if p.crouch or p.kind() == "bat" else "Snap neck") if how == "silent" else "Strike")
 	elif sim.need_intel and sim.intel < 1.0 and p.pos.distance_to(sim.level.terminal) < 2.0:
-		look.prompt(self, prompt, "Hold E", "Copy the files")
+		look.prompt(self, prompt, "Hold " + use, "Copy the files")
 		if sim.intel > 0.0:
 			draw_arc(me, 46, -PI / 2, -PI / 2 + TAU * sim.intel, 48, Color("7fe0ea"), 5.0, true)
 	elif p.drag:
-		look.prompt(self, prompt, "E", "Drop body")
+		look.prompt(self, prompt, use, "Drop body")
 	elif it:
 		var full := p.slots[0] != null and p.slots[1] != null
 		var same := false
 		for a in p.slots:
 			same = same or a and a.kind == it.arm.kind and a.kind != "bat"
 		var name_: String = Sim.WEAPONS[it.arm.kind].name
-		look.prompt(self, prompt, "E", "Take %d rounds" % it.arm.mag if same else "Swap for %s" % name_ if full else "Take %s" % name_)
+		look.prompt(self, prompt, use, "Take %d rounds" % it.arm.mag if same else "Swap for %s" % name_ if full else "Take %s" % name_)
 		if sim.body_near():
-			look.prompt(self, prompt + Vector2(0, 32), "Hold E", "Drag body")
+			look.prompt(self, prompt + Vector2(0, 32), "Hold " + use, "Drag body")
 	elif sim.body_near():
-		look.prompt(self, prompt, "E", "Drag body")
+		look.prompt(self, prompt, use, "Drag body")
 	elif p.cover != Vector2.ZERO and p.cover_low:
-		look.prompt(self, prompt, "Space", "Vault")
+		look.prompt(self, prompt, Keys.label("roll"), "Vault")
 	_crosshair(p, victim)
 
 

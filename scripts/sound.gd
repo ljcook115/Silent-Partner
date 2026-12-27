@@ -4,7 +4,7 @@ extends Node
 ## The tracks are the album in album/, cut into loops by album/Loops.cs. main.gd only says where the player is
 ## (title, lift, floor_music, dying) and the choice of music is made here.
 ## Loudness and tone are baked into each file by tools/Synth.cs; volumes here are only small offsets.
-## Buses: Music and Fx go to the master. Weapon goes through Fx, and each of the player's shots briefly
+## Buses: Music, Fx and Voice go to the master, and the options screen sets all four. Weapon goes through Fx, and each of the player's shots briefly
 ## pushes the music down so it lands hard without being loud.
 
 ## Beats per minute of each track.
@@ -62,7 +62,7 @@ var take := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for b: String in ["Music", "Fx", "Weapon"]:
+	for b: String in ["Music", "Fx", "Weapon", "Voice"]:
 		AudioServer.add_bus()
 		AudioServer.set_bus_name(AudioServer.bus_count - 1, b)
 	filter.cutoff_hz = 600.0
@@ -182,7 +182,8 @@ func beat() -> float:
 func set_volume(bus: String, v: float) -> void:
 	var i := AudioServer.get_bus_index(bus)
 	AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v, 0.0001)))
-	AudioServer.set_bus_mute(i, v <= 0.001)
+	if i > 0:                    # tests mute the master to run quietly
+		AudioServer.set_bus_mute(i, v <= 0.001)
 
 
 func _process(dt: float) -> void:
@@ -244,6 +245,7 @@ func report(gun: String, p: Vector2, db := 0.0) -> void:
 func at(name_: String, p: Vector2, db := 0.0, vary := 0.07) -> void:
 	var s := pool[next % pool.size()]
 	next += 1
+	s.bus = _bus(name_)
 	s.stream = fx[name_]
 	s.position = Vector3(p.x, 1.0, p.y)
 	s.volume_db = db
@@ -255,10 +257,24 @@ func at(name_: String, p: Vector2, db := 0.0, vary := 0.07) -> void:
 func ui(name_: String, db := 0.0) -> void:
 	for s in flat:
 		if not s.playing:
+			s.bus = _bus(name_)
 			s.stream = fx[name_]
 			s.volume_db = db
 			s.play()
 			return
+
+
+## Anything out of somebody's mouth has a volume of its own.
+static func _bus(name_: String) -> String:
+	return "Voice" if name_.begins_with("say_") or name_ == "huh" else "Fx"
+
+
+## Lets you hear what a volume you have just changed sounds like.
+func sample(bus: String) -> void:
+	match bus:
+		"Voice": ui("say_wire_%d" % randi_range(1, 6))
+		"Fx": ui("reload")
+		"Master": ui("ui")
 
 
 ## Which voice each kind of person has.

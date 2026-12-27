@@ -79,7 +79,7 @@ func _inside(what: String) -> void:
 			check((p as Control).get_global_rect().grow(1.0).encloses(r), "%s: \"%s\" leaves its box" % [what, l.text.left(40)])
 		var need := l.get_theme_font("font").get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, l.size.x if l.autowrap_mode != TextServer.AUTOWRAP_OFF else -1.0, l.get_theme_font_size("font_size"))
 		check(need.x <= l.size.x + 2.0 and need.y <= l.size.y + 2.0, "%s: \"%s\" doesn't fit its own label" % [what, l.text.left(40)])
-	check(n > 0 or what in ["play", "call", "talk"], "%s shows text" % what)
+	check(n > 0 or what in ["play", "cashed", "call", "start"], "%s shows text" % what)
 	# What the look draws itself reports its own boxes.
 	for t: Array in Look.trace:
 		check((t[2] as Rect2).grow(3.0).encloses(t[1]), "%s: \"%s\" leaves its box %s %s" % [what, (t[0] as String).left(40), t[1], t[2]])
@@ -102,21 +102,39 @@ func _process(_dt: float) -> bool:
 				_masks()
 			main._choose(1)
 		4: main.hud.show_controls(func() -> void: pass)
-		5: _shoot("controls")
+		5:
+			_shoot("controls")
+			main.hud.show_options(func() -> void: pass)
+			main.hud.waiting = ["reload", 1]
+			Keys.binds.coin = [0, 0]
+			Keys.binds.toss = [-MOUSE_BUTTON_MIDDLE, KEY_BRACKETLEFT]
+			main.hud.name_keys()
 		6:
+			_shoot("options")
+			Keys.binds = Keys.fresh()
 			main._new_run()
 			main.sim.perks = {"sight": 1, "mag": 1, "soles": 2, "belt": 1, "vest": 1}
 			main.sim.player.vest = true
 			main.sim.player.slots[1] = Sim.Arm.make("heavy", 3, 5)
 			main.sim.player.crouch = true
-			main.hud.streak = 3
-			main.hud.streak_age = 0.0
+			main.hud.earned = 128450
+			main.hud.score_shown = 128450.0
+			main.sim.chain = 5
+			main.sim.chain_points = 1650
+			main.sim.chain_t = 3.0
+			main.hud.overlay.pop(main.sim.player.pos + Vector2(1, 0), 400)
 			main.hud.toast("The top of a wall shows what's inside. Thin ones with studs are drywall: you can shoot through them, and so can they.", Hud.BRASS, 4.0)
-		7: _shoot("play")
-		8: main._pause(true)
+		7:
+			_shoot("play")
+			main.sim._cash_in()
+		8:
+			check(main.sim.score == 1650 * 5 and main.hud.cashed == 1650 * 5, "a combo's points count for everybody in it")
+			_shoot("cashed")
+			main._pause(true)
 		9: _shoot("pause")
 		10:
 			main._pause(false)
+			main.sim.stats.best = 5
 			main.hud.show_dead(3)
 		11: _shoot("dead")
 		12:
@@ -124,15 +142,19 @@ func _process(_dt: float) -> bool:
 			main.hud.brief(11, Story.floor_info(11, 3))
 			main.hud.show_call(Story.call_for(11, "player_red").slice(3), "The Salesman")
 			main.hud.line_t = 2.4
-		13: _shoot("call")
+		13:
+			_shoot("call")
+			main.hud.press_on(true)
+			check(main.hud.standby, "skipping the call still waits for you to start")
+		14: _shoot("start")
 		_:
 			# All the cards, three at a time, for a gun and then for the bat.
-			var i := (step - 14) / 2
+			var i := (step - 15) / 2
 			var batch := keys.slice(i * 3, i * 3 + 3)
 			if batch.is_empty():
 				print("ui RESULT: ", "ALL PASS" if fails == 0 else "%d FAILED" % fails)
 				return true
-			if step % 2 == 0:
+			if step % 2 == 1:
 				main.sim.own = "bat" if Sim.PERKS[batch[0]].kind == "bat" else "beretta"
 				if i == 1:                   # the longest names, and your own gun left behind
 					main.sim.player.slots.assign([Sim.Arm.make("elite", 24, 24), Sim.Arm.make("heavy", 5, 5)])

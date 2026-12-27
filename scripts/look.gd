@@ -57,6 +57,16 @@ static func put(c: CanvasItem, f: Font, at: Vector2, s: String, size: int, col: 
 	return w
 
 
+## 12450 as "12,450".
+static func commas(n: int) -> String:
+	var s := str(absi(n))
+	var i := s.length() - 3
+	while i > 0:
+		s = s.insert(i, ",")
+		i -= 3
+	return s if n >= 0 else "-" + s
+
+
 ## The biggest size up to `size` at which a line fits the width.
 static func fit(f: Font, s: String, size: int, width: float) -> int:
 	while size > 9 and wide(f, s, size) > width:
@@ -131,6 +141,11 @@ func mark(_c: CanvasItem, _p: Vector2, _what: String, _amount: float) -> void:
 	pass
 
 
+## Points floating up from somebody who has just gone down.
+func points(_c: CanvasItem, _p: Vector2, _s: String, _age: float, _k: float) -> void:
+	pass
+
+
 ## Behind a menu.
 func sheet(_c: Control, _share: float) -> void:
 	pass
@@ -153,6 +168,21 @@ func portrait(_c: Control, _picked: bool, _state: int) -> void:
 
 ## The phone call in the lift.
 func call_box(_c: Control, _who: String, _s: String, _shown: int, _clause: String, _name: String) -> void:
+	pass
+
+
+## In the lift once the call is over: what the job is, and the button that starts it.
+func start_box(_c: Control, _floor_no: int, _jobs: String, _key: String, _age: float) -> void:
+	pass
+
+
+## A volume. `k` is how far up it is, state as for a button.
+func slider(_c: Control, _k: float, _state: int) -> void:
+	pass
+
+
+## Behind the name of a key on the options screen. `waiting` means the next key pressed goes here.
+func slot(_c: Control, _state: int, _waiting: bool) -> void:
 	pass
 
 

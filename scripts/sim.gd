@@ -92,6 +92,13 @@ const ROLL := 0.50                # seconds a dodge roll takes
 const WEAK := 0.45                # drywall this far gone gives way to somebody diving at it
 const FOE_WRECK := 0.6            # guards' bullets do this much of the damage yours would to a wall
 
+## What putting somebody down is worth. In a combo the points add up, and when it ends they are multiplied by how many
+## people went down in it. TARGET is extra for the one you came for, HURT is for leaving somebody reeling mid-combo.
+const WORTH := {"shot": 100, "head": 200, "blunt": 200, "melee": 250, "finisher": 400}
+const TARGET := 500
+const HURT := 50
+const COMBO_TIME := 3.5           # seconds to put the next one down before the combo ends
+
 ## Between floors you take either an attachment for your own weapon or something about yourself.
 ## kind: gun, bat (only offered with that kind of weapon) or self
 const PERKS := {
@@ -111,7 +118,7 @@ const PERKS := {
 	"belt":    {"name": "Black Belt", "desc": "One strike leaves anyone reeling, and takedowns are 30% faster", "max": 1, "kind": "self"},
 	"arm":     {"name": "Strong Arm", "desc": "Weapons you throw kill whoever they hit", "max": 1, "kind": "self"},
 	"scav":    {"name": "Scavenger", "desc": "Take twice the rounds from bodies and dropped guns", "max": 1, "kind": "self"},
-	"cold":    {"name": "Cold Blood", "desc": "Time slows for twice as long when you're spotted", "max": 1, "kind": "self"},
+	"cold":    {"name": "Cold Blood", "desc": "Time slows for twice as long when you're spotted, and you run through it at full speed", "max": 1, "kind": "self"},
 	"soles":   {"name": "Soft Soles", "desc": "Your walk is 35% quieter", "max": 2, "kind": "self"},
 	"shadow":  {"name": "Tailored Shadow", "desc": "Guards notice you 20% slower", "max": 3, "kind": "self"},
 	"coins":   {"name": "Loose Change", "desc": "+2 coins every floor", "max": 2, "kind": "self"},
@@ -315,7 +322,15 @@ var radio := 0.0
 var radio_cd := 0.0
 var spot_cd := 0.0
 var aim_dist := 5.0
-var stats := {"kills": 0, "takedowns": 0, "finishers": 0, "shots": 0, "hits": 0, "spotted": 0, "bodies": 0}
+var stats := {"kills": 0, "takedowns": 0, "finishers": 0, "shots": 0, "hits": 0, "spotted": 0, "bodies": 0, "best": 0}
+var score := 0                       # points from combos that have ended
+var chain := 0                       # people put down in the combo under way, its points and the time it has left
+var chain_points := 0
+var chain_t := 0.0
+# How fast you move next to everybody else: your hands, then the rest of you. Above 1 only while time is slowed, which
+# is for them and not for you. main.gd sets both every frame.
+var hands := 1.0
+var body := 1.0
 
 
 ## brought: what you carried into the lift on the last floor, from baggage().
@@ -517,7 +532,7 @@ func update(dt: float, inp: Dictionary) -> void:
 		return
 	time += dt
 	spot_cd -= dt
-	_update_player(dt, inp)
+	_update_player(dt * pace(), dt * hands, inp)
 	_update_doors(dt)
 	for g in guards:
 		if g.alive and not g.held:
@@ -528,6 +543,7 @@ func update(dt: float, inp: Dictionary) -> void:
 	_update_coins(dt)
 	_update_items(dt)
 	_update_radio(dt)
+	_update_chain(dt)
 	if level.lifts:
 		_update_lifts(dt)
 	elif player.alive and objective_done() and player.pos.distance_to(level.exit) < 1.1:
@@ -538,7 +554,13 @@ func update(dt: float, inp: Dictionary) -> void:
 		exit_t = 0.0
 
 
+## How fast the player as a whole is moving next to everybody else. A strike takes the feet along with the hands.
+func pace() -> float:
+	return hands if player.act != "" else body
+
+
 func _leave() -> void:
+	_cash_in()
 	over = true
 	won = true
 	events.append({"t": "win"})
@@ -570,17 +592,18 @@ func _update_lifts(dt: float) -> void:
 		_leave()
 
 
-func _update_player(dt: float, inp: Dictionary) -> void:
+## dt is how much time passes for your legs, quick for your hands: aiming, shooting, striking, reloading and switching.
+func _update_player(dt: float, quick: float, inp: Dictionary) -> void:
 	var p := player
-	p.fire_cd -= dt
+	p.fire_cd -= quick
 	p.roll_cd -= dt
 	p.stagger -= dt
 	p.safe -= dt
-	p.hot -= dt
-	p.bloom = maxf(0.0, p.bloom - dt * 0.11)
+	p.hot -= quick
+	p.bloom = maxf(0.0, p.bloom - quick * 0.11)
 	p.light = lerpf(p.light, level.light_at(p.pos), minf(1.0, dt * 10.0))
 	if p.reload > 0.0:
-		p.reload -= dt
+		p.reload -= quick
 		if p.reload <= 0.0 and p.armed():
 			var n := mini(p.mag_size - p.mag, p.reserve)
 			p.mag += n
@@ -615,13 +638,13 @@ func _update_player(dt: float, inp: Dictionary) -> void:
 			events.append({"t": "step", "pos": p.pos, "quiet": false})
 		return
 
-	p.swap -= dt
-	p.combo_t -= dt
+	p.swap -= quick
+	p.combo_t -= quick
 	if p.act != "":
-		_update_act(dt)
+		_update_act(quick)
 	var move: Vector2 = inp.move.limit_length(1.0)
 	var aiming: bool = inp.ads and p.roll <= 0.0 and p.stagger <= 0.0 and not p.drag and p.armed() and p.act == ""
-	p.ads = move_toward(p.ads, 1.0 if aiming else 0.0, dt * (3.6 * (1.0 + fitted("sight")) if aiming else 7.0))
+	p.ads = move_toward(p.ads, 1.0 if aiming else 0.0, quick * (3.6 * (1.0 + fitted("sight")) if aiming else 7.0))
 	# Aiming from behind a desk raises you over it, like a stance pop.
 	p.crouch = inp.sneak and not (aiming and p.cover_low and p.cover.dot(Vector2.from_angle(p.ang)) > 0.2)
 	_update_cover(dt, move, aiming)
@@ -692,7 +715,7 @@ func _update_player(dt: float, inp: Dictionary) -> void:
 		_throw()
 	if inp.reload and p.reload <= 0.0 and p.mag < p.mag_size and p.reserve > 0:
 		_start_reload()
-	p.trigger = 0.14 if inp.fire else p.trigger - dt
+	p.trigger = 0.14 if inp.fire else p.trigger - quick
 	var auto: bool = inp.get("fire_held", false) and p.armed() and WEAPONS[p.kind()].get("auto", false) and p.mag > 0
 	if inp.melee:
 		_melee()
@@ -716,7 +739,7 @@ func _update_player(dt: float, inp: Dictionary) -> void:
 		else:
 			intel = maxf(0.0, intel - dt)
 	else:
-		_use(dt, inp)
+		_use(quick, inp)
 	for g in guards:
 		if not g.alive and g.ammo > 0 and g.pos.distance_to(p.pos) < 0.9:
 			_gain(g.pocket, g.ammo, g.pos)
@@ -1327,6 +1350,9 @@ func _reel(g: Guard, kind: String, dir: Vector2, seconds: float, shove := 2.4) -
 	g.sees = false
 	g.burst = 0
 	events.append({"t": "reel", "pos": g.pos, "id": g.id, "kind": kind, "dir": dir})
+	if chain > 0:
+		chain_points += HURT
+		chain_t = maxf(chain_t, COMBO_TIME * 0.6)
 	_rouse(g)
 
 
@@ -1365,7 +1391,11 @@ func _kill(g: Guard, how: String, dir: Vector2, part := "chest", at := Vector2.Z
 	g.push = dir * (3.6 if how != "melee" else 0.8)
 	stats.kills += 1
 	_disarm(g, dir)
-	events.append({"t": "kill", "pos": g.pos, "id": g.id, "how": how, "dir": dir, "part": part, "at": at, "power": power, "move": move})
+	chain += 1
+	chain_t = COMBO_TIME
+	var points: int = WORTH[how] + (TARGET if g == target else 0)
+	chain_points += points
+	events.append({"t": "kill", "points": points, "pos": g.pos, "id": g.id, "how": how, "dir": dir, "part": part, "at": at, "power": power, "move": move})
 	if g == target:
 		events.append({"t": "objective"})
 	# Whoever is nearest and watching has something to say about it.
@@ -1376,6 +1406,27 @@ func _kill(g: Guard, how: String, dir: Vector2, part := "chest", at := Vector2.Z
 				near = o
 	if near:
 		events.append({"t": "witness", "pos": near.pos, "id": near.id, "body": g.id})
+
+
+## A combo runs out if nobody else goes down in time. The clock waits while you are busy with somebody.
+func _update_chain(dt: float) -> void:
+	if chain > 0 and player.lock <= 0.0:
+		chain_t -= dt
+		if chain_t <= 0.0:
+			_cash_in()
+
+
+## The combo is over, and its points count for as many times over as there were people in it.
+func _cash_in() -> void:
+	if chain == 0:
+		return
+	var made := chain_points * chain
+	score += made
+	stats.best = maxi(stats.best, chain)
+	events.append({"t": "combo", "n": chain, "points": made})
+	chain = 0
+	chain_points = 0
+	chain_t = 0.0
 
 
 func _update_corpses(dt: float) -> void:

@@ -644,7 +644,69 @@ func _run(s: Sim, sec: float, over := {}, once := {}) -> Array:
 	return kinds
 
 
+## Points, combos, and who slow motion slows down.
+func _scoring() -> void:
+	var s := _arena("guard", Vector2(12, 10), 0.0)
+	var two := s._spawn("guard", 0)
+	two.pos = Vector2(15, 14)
+	s.player.safe = 99.0
+	s._kill(s.guards[0], "shot", Vector2.RIGHT)
+	check(s.chain == 1 and s.score == 0, "points wait for the combo to end")
+	_run(s, 2.0)
+	s._kill(two, "finisher", Vector2.RIGHT)
+	check(s.chain == 2 and s.chain_points == 500, "a second one in time makes a combo")
+	var ev := _run(s, Sim.COMBO_TIME + 0.2)
+	check("combo" in ev and s.chain == 0 and s.score == 1000 and s.stats.best == 2, "which pays its points for each of them (%d)" % s.score)
+	s = _arena("guard", Vector2(12, 10), 0.0)
+	two = s._spawn("guard", 0)
+	two.pos = Vector2(15, 14)
+	s.player.safe = 99.0
+	s._kill(s.guards[0], "shot", Vector2.RIGHT)
+	_run(s, Sim.COMBO_TIME + 0.2)
+	s._kill(two, "shot", Vector2.RIGHT)
+	check(s.chain == 1 and s.score == 100, "too slow and it starts again")
+	s._leave()
+	check(s.score == 200 and s.chain == 0, "the lift pays out whatever is under way")
+	s = _arena("guard", Vector2(12, 10), 0.0)
+	s._reel(s.guards[0], "daze", Vector2.RIGHT, 2.0)
+	check(s.chain_points == 0, "hurting somebody is worth nothing on its own")
+	# While time is slowed for them, a quarter of a second passes for every second of yours.
+	for cold in [false, true]:
+		s = _arena("guard", Vector2(17, 17), 0.0)
+		s.guards[0].route = [Vector2(17, 17), Vector2(17, 4)]
+		s.player.slots[1] = Sim.Arm.make("ak", 30, 30)
+		s.player.mag = 1
+		s.player.reserve = 12
+		var from := s.player.pos
+		s.hands = 4.0
+		s.body = 4.0 if cold else 1.0
+		var act := func(sec: float, over: Dictionary, once: Dictionary) -> void:
+			for i in int(sec * 60.0):
+				var inp := _with(over)
+				if i == 0:
+					inp.merge(once, true)
+				s.update(1.0 / 240.0, inp)
+		act.call(1.3, {"aim": Vector2(18, 10)}, {"reload": true})
+		check(s.player.mag == 12, "you reload at your own speed in slow motion")
+		act.call(0.32, {"aim": Vector2(18, 10)}, {"swap": true})
+		check(s.player.kind() == "ak" and s.player.swap <= 0.0, "and switch weapons")
+		act.call(0.35, {"aim": Vector2(18, 10), "ads": true}, {})
+		check(s.player.ads >= 1.0, "and aim")
+		act.call(0.5, {"aim": Vector2(18, 10), "fire_held": true}, {})
+		check(s.stats.shots >= 5, "and shoot (%d rounds)" % s.stats.shots)
+		from = s.player.pos
+		act.call(1.0, {"aim": Vector2(18, 10), "move": Vector2.RIGHT}, {})
+		var went := s.player.pos.distance_to(from)
+		check(went > 3.5 if cold else went < 1.4, "%s (%.1f m)" % ["Cold Blood lets you run through it" if cold else "but your feet stay slow", went])
+	s = _close()
+	s.hands = 4.0
+	for i in 24:
+		s.update(1.0 / 240.0, _with({"aim": s.guards[0].pos, "melee": i == 0}))
+	check(s.player.combo == 0 and s.events.any(func(e: Dictionary) -> bool: return e.t == "blow"), "a punch lands at your own speed")
+
+
 func _rules() -> void:
+	_scoring()
 	var s := _arena("guard", Vector2(12, 10), PI)
 	_run(s, 2.0)
 	check(s.guards[0].state == Sim.COMBAT and s.stats.spotted == 1, "guard facing you in the open attacks")

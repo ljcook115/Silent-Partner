@@ -5,6 +5,7 @@ var f := 0
 var t := 0.0
 var fails := 0
 var from := Vector2.ZERO
+const SAVE := "user://keys_test.cfg"     # never the real one
 
 
 func check(ok: bool, what: String) -> void:
@@ -175,14 +176,91 @@ func _process(dt: float) -> bool:
 		24:
 			check(main.figures.values().all(func(f: Figure) -> bool: return f.hair is StripHair or f.model == "heavy"), "everybody has their hair")
 			check(main.state == 5 and main.hud.line_at == 0, "Space finishes the line")
+			main.hud.line_t = 60.0         # far longer than anybody needs to read it
 			key(KEY_SPACE, true); key(KEY_SPACE, false)
 		25:
-			check(main.hud.line_at >= 1, "Space again goes to the next")
+			check(main.hud.line_at == 1, "Space again goes to the next, and only that far")
 			key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
 		26:
-			check(main.state == 1, "Esc hangs up and the doors open")
+			check(main.state == 5 and main.hud.standby, "Esc skips the call, and the doors stay shut")
+			key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+		27:
+			check(main.state == 5, "they wait as long as you like")
+			hold(MOUSE_BUTTON_LEFT, Vector2(900, 300), true)
+		28:
+			check(main.state == 1, "a click starts the floor")
+			check(main.sim.stats.shots == 0, "without firing a shot, even held down")
+			hold(MOUSE_BUTTON_LEFT, Vector2(900, 300), false)
 			main._start_floor()
 			check(main.state == 1, "a retry skips the call")
+			# Another key for reloading, one that was taken already.
+			main._pause(true)
+			main.hud.show_options(main.hud.show_pause)
+			main.hud.slots.reload.buttons[0].pressed.emit()
+			key(KEY_Q, true); key(KEY_Q, false)
+		29:
+			check(Keys.binds.reload == [KEY_Q, 0] and Keys.binds.coin == [0, 0], "a new key is taken from whatever had it")
+			check(main.state == 2, "and does nothing else while it is being chosen")
+			main.hud.slots.coin.buttons[1].pressed.emit()
+			key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+		30:
+			check(Keys.binds.coin == [0, 0] and main.hud.waiting.is_empty() and main.hud.back.is_valid(), "Esc changes nothing")
+			main.hud.slots.coin.buttons[1].pressed.emit()
+			var b: Button = main.hud.slots.coin.buttons[1]
+			click(MOUSE_BUTTON_XBUTTON1, root.get_final_transform() * b.get_global_rect().get_center())
+		31:
+			check(Keys.binds.coin == [0, -MOUSE_BUTTON_XBUTTON1], "a mouse button will do")
+			key(KEY_F11, true); key(KEY_F11, false)
+			key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+		32:
+			check(main.hud.full, "F11 asks for full screen")
+			check(main.state == 2 and not main.hud.back.is_valid(), "Esc goes back a page")
+			key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+			s.player.mag = 3
+			s.player.reserve = 10
+		33:
+			check(main.state == 1, "and then back to the game")
+			key(KEY_Q, true); key(KEY_Q, false)
+		34:
+			check(s.player.reload > 0.0 and s.player.coins == 3, "the new key reloads, and no longer tosses a coin")
+			check(Keys.label("reload") == "Q", "prompts name the new key")
+			# Save it all, forget it all, and read it back.
+			main.save_file = SAVE
+			main.hud.volumes.Voice = 0.35
+			main.best_score = 4321
+			main.keep = true
+			main._save()
+			main.keep = false
+			Keys.binds = Keys.fresh()
+			var cfg := ConfigFile.new()
+			cfg.load(SAVE)
+			var saved := {}
+			for a in cfg.get_section_keys("keys"):
+				saved[a] = cfg.get_value("keys", a)
+			Keys.restore(saved)
+			check(Keys.binds.reload == [KEY_Q, 0] and Keys.binds.coin == [0, -MOUSE_BUTTON_XBUTTON1] and Keys.binds.up == [KEY_W, KEY_UP], "keys are remembered")
+			check(cfg.get_value("volume", "Voice") == 0.35 and cfg.get_value("run", "score") == 4321 and cfg.get_value("screen", "full"), "so are volumes, the best score and full screen")
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+			Keys.restore({"up": "nonsense", "gone": [1, 2], "down": [KEY_W, 0]})
+			check(Keys.binds.up == [0, KEY_UP] and Keys.binds.down == [KEY_W, 0] and not Keys.binds.has("gone"), "a spoilt save is survived")
+			Keys.binds = Keys.fresh()
+			main._title()
+		35:
+			# Turn them by hand.
+			var at := main.get_viewport().get_visible_rect().size as Vector2 * Vector2(0.8, 0.5)
+			hold(MOUSE_BUTTON_LEFT, root.get_final_transform() * at, true)
+			var e := InputEventMouseMotion.new()
+			e.position = root.get_final_transform() * (at + Vector2(200, 0))
+			e.global_position = e.position
+			e.relative = root.get_final_transform().basis_xform(Vector2(200, 0))
+			e.button_mask = MOUSE_BUTTON_MASK_LEFT
+			Input.parse_input_event(e)
+			hold(MOUSE_BUTTON_LEFT, e.position, false)
+			set_meta("facing", main.hero.facing)
+		36:
+			var by := angle_difference(get_meta("facing"), main.hero.facing)
+			check(absf(by) > 1.0, "dragging turns the character (%.2f)" % by)
+			check(absf(main.hero.feet[0].distance_to(main.hero.global_position) - main.hero.feet[1].distance_to(main.hero.global_position)) < 0.2, "feet and all")
 			print("keys RESULT: ", "ALL PASS" if fails == 0 else "FAILED")
 			return true
 	return false

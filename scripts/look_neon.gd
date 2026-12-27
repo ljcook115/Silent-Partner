@@ -93,12 +93,23 @@ func play(c: Control, h: Hud) -> void:
 	loud(c, Vector2.ZERO, next.to_upper(), size, 0.0, 0.1)
 	off(c)
 	_kit(c, h, view)
-	# Streak.
+	# The score, and the combo under way: what it is called, its points, how many times over they count, and how
+	# long is left to put the next one down. When it ends, what it came to.
+	slant(c, Vector2(view.x - 50, 84), 1.0 + 0.25 * h.score_kick)
+	var wide_ := loud(c, Vector2.ZERO, Look.commas(roundi(h.score_shown)), 34, 1.0, 0.5)
+	Look.put(c, body, Vector2(-wide_ - 14, 0), "SCORE", 17, dim, 1.0, 5, Color(DEEP, 0.8))
+	off(c)
 	if h.streak_k > 0.0 and h.streak >= 2:
 		var pop := 1.0 + 0.5 * exp(-h.streak_age * 9.0)
-		slant(c, Vector2(view.x - 60, 128), pop, -0.20, -0.05)
-		loud(c, Vector2.ZERO, STREAK[mini(h.streak, STREAK.size() - 1)], 56, 1.0, 0.3, h.streak_k)
-		loud(c, Vector2(-8, 60), "x%d" % h.streak, 48, 1.0, 0.6, h.streak_k)
+		slant(c, Vector2(view.x - 60, 152), pop, -0.20, -0.05)
+		loud(c, Vector2.ZERO, streak_name(h.streak), 56, 1.0, 0.3, h.streak_k)
+		if h.cashed > 0:
+			loud(c, Vector2(-8, 60), "+%s" % Look.commas(h.cashed), 54, 1.0, 0.6, h.streak_k, SUN)
+		else:
+			var w := loud(c, Vector2(-8, 60), "x%d" % h.streak, 54, 1.0, 0.6, h.streak_k)
+			loud(c, Vector2(-w - 26, 60), Look.commas(h.streak_points), 34, 1.0, 0.8, h.streak_k, SUN)
+			c.draw_rect(Rect2(-228, 76, 220, 8), Color(DEEP, 0.8 * h.streak_k))
+			c.draw_rect(Rect2(-8 - 220 * h.streak_left, 76, 220 * h.streak_left, 8), Color(HOT if h.streak_left < 0.3 else ICE, h.streak_k))
 		off(c)
 	if s.radio > 0.05:
 		var on := sin(time * 18.0) > -0.3
@@ -130,6 +141,10 @@ func play(c: Control, h: Hud) -> void:
 		off(c)
 
 
+static func streak_name(n: int) -> String:
+	return STREAK[mini(n, STREAK.size() - 1)]
+
+
 func _kit(c: Control, h: Hud, view: Vector2) -> void:
 	var p := h.sim.player
 	var arm: Sim.Arm = p.slots[p.hand]
@@ -156,7 +171,7 @@ func _kit(c: Control, h: Hud, view: Vector2) -> void:
 	if other:
 		Look.gun(c, other.kind, Rect2(base + Vector2(252, -70), Vector2(110, 34)), Color(ICE, 0.85))
 		Look.put(c, bold, base + Vector2(372, -42), str(other.mag) if other.size > 0 else "", 26, ICE)
-		Look.put(c, body, base + Vector2(254, -14), "X", 17, dim)
+		Look.put(c, body, base + Vector2(254, -14), Keys.label("swap").to_upper(), 17, dim)
 	for i in p.coins:
 		c.draw_circle(base + Vector2(262 + i * 20, 8), 8, SUN, true, -1.0, true)
 		c.draw_circle(base + Vector2(262 + i * 20, 8), 4, DEEP, true, -1.0, true)
@@ -218,6 +233,12 @@ func mark(c: CanvasItem, p: Vector2, what: String, amount: float) -> void:
 			c.draw_colored_polygon(PackedVector2Array([Vector2(p.x - 10, y - 18), Vector2(p.x + 10, y - 18), Vector2(p.x, y - 4)]), SUN)
 
 
+func points(c: CanvasItem, p: Vector2, s: String, age: float, k: float) -> void:
+	slant(c, p - Vector2(0, 46.0 * (1.0 - exp(-age * 4.0))), 1.0 + 0.8 * exp(-age * 14.0), -0.20, -0.04)
+	loud(c, Vector2.ZERO, s, 28, 0.5, 0.0, k, SUN)
+	off(c)
+
+
 func map() -> Dictionary:
 	return {"ground": Color(DEEP, 0.92), "wall": Color("ff5fa2", 0.95), "dry": Color("b04be0", 0.8), "glass": Color(ICE, 0.7), "low": Color("5a2a86", 0.7), "tall": Color("8a3fc0", 0.8), "lit": Color("ff9ad0", 0.08),
 		"ring": [ICE, SUN, HOT], "calm": ICE, "me": Color.WHITE, "goal": SUN}
@@ -248,6 +269,23 @@ func button(c: Control, state: int, primary: bool) -> void:
 		Look.quad(c, Vector2(8, 0), Vector2(z.x + 8 + push, 0), Vector2(z.x - 8 + push, z.y), Vector2(-8, z.y), tone(time * 0.12) if primary else ICE)
 	else:
 		Look.quad(c, Vector2(8, 0), Vector2(z.x + 8, 0), Vector2(z.x - 8, z.y), Vector2(-8, z.y), Color("2c0b3f", 0.9))
+
+
+func slider(c: Control, k: float, state: int) -> void:
+	var z := c.size
+	var top := z.y * 0.5 - 7.0
+	var bar := func(from: float, to: float, col: Color) -> void:
+		Look.quad(c, Vector2(from + 4, top), Vector2(to + 4, top), Vector2(to - 4, top + 14), Vector2(from - 4, top + 14), col)
+	bar.call(0.0, z.x, Color("2c0b3f"))
+	if k > 0.0:
+		bar.call(0.0, z.x * k, ICE if state > 0 else tone(time * 0.12))
+	bar.call(clampf(z.x * k - 6.0, 0.0, z.x - 12.0), clampf(z.x * k + 6.0, 12.0, z.x), text)
+
+
+func slot(c: Control, state: int, waiting: bool) -> void:
+	var r := Rect2(Vector2.ZERO, c.size)
+	c.draw_rect(r, tone(time * 0.5) if waiting else ICE if state > 0 else Color("2c0b3f", 0.9))
+	c.draw_rect(r, text if waiting else Color(ICE, 0.35 if state == 0 else 1.0), false, 2.0)
 
 
 func button_text(primary: bool, state: int) -> Color:
@@ -299,3 +337,19 @@ func call_box(c: Control, who: String, s: String, shown: int, clause: String, na
 		for i in 60:
 			pts.append(Vector2(z.x - 460 + i * 6, top + 180 + sin(i * 0.9 + time * 22.0) * 9.0 * (0.2 + absf(sin(time * 5.0 + i * 0.1))) * (1.0 if shown < 0 or shown < s.length() else 0.3)))
 		c.draw_polyline(pts, HOT, 2.5, true)
+
+
+func start_box(c: Control, floor_no: int, jobs: String, key: String, age: float) -> void:
+	var z := c.size
+	var top := z.y - 236
+	c.draw_rect(Rect2(0, top, z.x, 206), Color(DEEP, 0.92))
+	c.draw_rect(Rect2(0, top - 6, z.x, 6), tone(time * 0.12))
+	c.draw_rect(Rect2(0, top + 206, z.x, 6), tone(time * 0.12 + 0.5))
+	slant(c, Vector2(110, top + 92), 1.0 + 0.6 * exp(-age * 9.0))
+	loud(c, Vector2.ZERO, "FLOOR %d" % floor_no, 78)
+	off(c)
+	var job := jobs.to_upper()
+	Look.put(c, bold, Vector2(104, top + 146), job, Look.fit(bold, job, 28, z.x - 620), SUN, 0.0, 0, Color.BLACK, Rect2(0, top, z.x, 206))
+	slant(c, Vector2(z.x - 110, top + 122), 1.0 + 0.06 * beat)
+	loud(c, Vector2.ZERO, "PRESS %s TO START" % key.to_upper(), 46, 1.0, 0.4, 0.72 + 0.28 * sin(age * 5.0))
+	off(c)

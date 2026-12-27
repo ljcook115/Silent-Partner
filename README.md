@@ -16,6 +16,18 @@ Whatever you carry into the lift comes up to the next floor with a full magazine
 
 What each gun does is in `WEAPONS` at the top of `scripts/sim.gd`, and who is given which, from which floor, is in `ISSUE` below it.
 
+## Keys, sound and screen
+
+Options, on the title screen and in the pause menu, has the volumes (master, music, effects and voices), full screen, and every key. Each action can have two keys or mouse buttons, and everything on screen that names a key keeps up. `F11` or `Alt`+`Enter` switches full screen at any time.
+
+## Combos
+
+Put somebody down and you have three and a half seconds to put down the next. While the combo lasts its points add up, and when it ends they are multiplied by how many people went down in it. A finisher is worth most, then a quiet takedown, then a head shot or the bat, then a body shot, and your target is worth 500 on top. Leaving somebody reeling keeps a combo going. Points only count once you clear the floor. The numbers are in `WORTH` in `scripts/sim.gd`.
+
+## Slow motion
+
+When you are spotted, time slows for everybody else. Your hands don't: you aim, shoot, strike, reload and switch weapons at full speed. With Cold Blood it lasts twice as long and you move at full speed too.
+
 ## Breaking walls
 
 The cut top of a wall shows what is inside it. Drywall, the thin kind with studs, comes down if you shoot or hit it enough, and leaves a hole you can walk, see and shoot through. Guards can do the same to you. Brick and concrete only lose their finish. Corners, door frames and the wall behind a lift always hold.
@@ -42,6 +54,7 @@ Kicks and punches work too, slowly, and you can dive through a wall that is alre
 | `scripts/wounds.gd`, `shaders/wound.gdshader` | Bullet holes in people, cut from their own clothes at the spot the bullet met them |
 | `scripts/masonry.gd` | The exact shape of every inside wall: where it starts, stops and turns, so nothing sticks out at a corner |
 | `scripts/main.gd` | Game flow, input, camera, effects. Turns rule events into animation, ragdolls and sound |
+| `scripts/keys.gd` | Which key does what, and what each is called |
 | `scripts/figure.gd` | Character animation: foot planting, arms, finger poses, hands on other people, rolling, vaulting, weapons in hand and their attachments |
 | `scripts/moves.gd` | Fight choreography: strikes, finishers, chokes, neck snaps, bat swings and how people reel, as keyed poses |
 | `scripts/torso.gd` | The outline of each clothed body, so arms and guns rest against it |
@@ -105,7 +118,7 @@ The `.blend` files are for looking at. Changes made in them are not read back in
 | Command | Checks |
 | --- | --- |
 | `tests/run.ps1` | Rules, every weapon in both pairs of hands, breaking walls, the lifts, floor generation, where plants stand, how walls and windows join on 120 floors, and bots that play random floors |
-| `tests/keys.gd` | Real keyboard and mouse input, the lift phone, and that the camera stays on a finisher |
+| `tests/keys.gd` | Real keyboard and mouse input, changing and saving keys, the lift phone, turning the character on the title screen, and that the camera stays on a finisher |
 | `tests/lighting.gd` | The lighting window, and that every control changes the picture |
 | `tests/ui.gd` | Every screen and upgrade card, and the title screen for all four characters: no text leaves its box, the buttons stay put, and every mask and colour is named |
 | `tests/moves.gd` | Film strips of every strike, finisher, choke, roll and swing |

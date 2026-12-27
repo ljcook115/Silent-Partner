@@ -34,7 +34,10 @@ var perks := {}
 var brought := {}               # the guns carried up from the last floor, see Sim.baggage
 var run_seed := 0
 var best := 0
-var slow := 1.0
+var best_score := 0
+var earned := 0                  # points from the floors already cleared this run
+var slow := 1.0                  # how fast everybody moves
+var own := 1.0                   # and how fast you could, see Sim.hands
 var slow_t := 0.0
 var reflex := 0.0                # slow motion after being spotted
 var trauma := 0.0
@@ -48,9 +51,12 @@ var hush_at := Vector2.ZERO
 var height := 18.0               # camera height, set with the mouse wheel
 var height_now := 18.0
 var partner := 0
-var pressed := {}
-var crouched := false            # C toggles
+var pressed := {}                # what has been pressed since the last frame, by what it does: see keys.gd
+var eased := true                # the fire button has been up since play began, so a click on a menu never shoots
+var crouched := false            # sneaking has been switched on
 var title_t := 0.0
+var turn := 0.0                  # how far round they have been turned on the title screen, and where to
+var turn_to := 0.0
 var flash := OmniLight3D.new()
 var halo := OmniLight3D.new()    # keeps the player readable in dark rooms
 var stage: Array[SpotLight3D] = [] # title screen lighting
@@ -66,17 +72,29 @@ var calls := true                # tests turn the phone off
 var soft: GradientTexture2D
 var pilot := Callable()          # tests can supply input instead of the player
 var keep := true                 # tests turn this off so they never touch the real save
+var save_file := "user://save.cfg"
 
 
 func _ready() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load("user://save.cfg") == OK:
+	if cfg.load(save_file) == OK:
 		best = cfg.get_value("run", "best", 0)
+		best_score = cfg.get_value("run", "score", 0)
 		partner = clampi(cfg.get_value("run", "partner", 0), 0, Wardrobe.PARTNERS.size() - 1)
 		height = clampf(cfg.get_value("run", "height", 18.0), 8.0, 24.0)
 		Wardrobe.restore(cfg.get_value("wardrobe", "mask", cfg.get_value("wardrobe", "player_bull", [0, 0])))
 		for b: String in hud.volumes:
-			hud.volumes[b] = cfg.get_value("volume", b, hud.volumes[b])
+			# Voices used to be part of the effects, so they start as loud as those were.
+			hud.volumes[b] = cfg.get_value("volume", b, hud.volumes["Fx" if b == "Voice" else b])
+		if keep and not pilot.is_valid():
+			hud.full = cfg.get_value("screen", "full", false)
+			var binds := {}
+			for a: String in Keys.ACTIONS:
+				if cfg.has_section_key("keys", a):
+					binds[a] = cfg.get_value("keys", a)
+			Keys.restore(binds)
+			if hud.full:
+				_fill_screen(true)
 	add_child(sound)
 	add_child(hud)
 	add_child(cam)
@@ -136,6 +154,11 @@ func _ready() -> void:
 	hud.volume_changed.connect(func(b: String, v: float) -> void:
 		sound.set_volume(b, v)
 		_save())
+	hud.volume_let_go.connect(sound.sample)
+	hud.options_shown.connect(func(on: bool) -> void: sound.muffled = state == PAUSE and not on)
+	hud.keys_changed.connect(_save)
+	hud.full_pressed.connect(func() -> void: _fill_screen(not hud.full))
+	hud.turned.connect(func(by: float) -> void: turn_to += by)
 	hud.perk_chosen.connect(func(k: String) -> void:
 		sound.ui("ui")
 		perks[k] = perks.get(k, 0) + 1
@@ -173,12 +196,25 @@ func _save() -> void:
 		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("run", "best", best)
+	cfg.set_value("run", "score", best_score)
 	cfg.set_value("run", "partner", partner)
 	cfg.set_value("run", "height", height)
 	cfg.set_value("wardrobe", "mask", Wardrobe.picked)
 	for b: String in hud.volumes:
 		cfg.set_value("volume", b, hud.volumes[b])
-	cfg.save("user://save.cfg")
+	cfg.set_value("screen", "full", hud.full)
+	for a: String in Keys.binds:
+		cfg.set_value("keys", a, Keys.binds[a])
+	cfg.save(save_file)
+
+
+## Full screen, or back to a window as big as the desktop allows.
+func _fill_screen(on: bool) -> void:
+	hud.full = on
+	hud.name_full()
+	if keep and not pilot.is_valid():
+		get_window().mode = Window.MODE_FULLSCREEN if on else Window.MODE_MAXIMIZED
+	_save()
 
 
 # -------------------------------------------------------------------- flow
@@ -187,6 +223,9 @@ func _title() -> void:
 	state = TITLE
 	perks = {}
 	brought = {}
+	earned = 0
+	turn = 0.0
+	turn_to = 0.0
 	run_seed = randi() % 1000000
 	_load_floor(3, run_seed)
 	# The lift stands open, so whoever is in it can be seen from the lobby.
@@ -194,7 +233,7 @@ func _title() -> void:
 	vision.cover.visible = false
 	for g in sim.guards:
 		figures[g.id].visible = false
-	hud.show_title(best, partner)
+	hud.show_title(best, partner, best_score)
 	sound.dying = false
 	sound.muffled = false
 	sound.title()
@@ -205,6 +244,8 @@ func _title() -> void:
 func _choose(by: int) -> void:
 	sound.ui("ui")
 	partner = posmod(partner + by, Wardrobe.PARTNERS.size())
+	turn = 0.0
+	turn_to = 0.0
 	hero.queue_free()
 	_dress_hero()
 	hud.name_partner(partner)
@@ -239,6 +280,7 @@ func _new_run() -> void:
 	floor_no = 1
 	perks = {}
 	brought = {}
+	earned = 0
 	told = {}
 	heard = 0
 	run_seed = randi() % 1000000
@@ -292,6 +334,8 @@ func _open_doors() -> void:
 	slow_t = 0.0
 	reflex = 0.0
 	crouched = false
+	pressed.clear()
+	eased = false
 	_pointer()
 	hud.card_age = 0.0
 	hushed.clear()
@@ -360,6 +404,7 @@ func _load_floor(n: int, seed_value: int) -> void:
 		figures[g.id] = f
 		Wounds.prepare(f.body.mesh as ArrayMesh)
 		seen[g.id] = 9.0
+	hud.earned = earned
 	hud.attach(sim, cam)
 	hud.overlay.seen = seen
 	focus = sim.player.pos
@@ -394,36 +439,46 @@ static func _v3(p: Vector2, y := 0.0) -> Vector3:
 
 # ------------------------------------------------------------------- input
 
+## Full screen works everywhere, menus included.
+func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and (e.physical_keycode == KEY_F11 or e.physical_keycode == KEY_ENTER and e.alt_pressed):
+		_fill_screen(not hud.full)
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(e: InputEvent) -> void:
-	if e is InputEventKey and e.pressed and not e.echo:
-		pressed[e.physical_keycode] = true
-		if e.physical_keycode == KEY_F1:
+	if not (e is InputEventKey or e is InputEventMouseButton) or not e.is_pressed() or e.is_echo():
+		return
+	var c := Keys.code(e)
+	var what := Keys.action(c)
+	if c == KEY_F1:
+		panel.toggle()
+	elif c == KEY_ESCAPE:
+		if panel.visible:
 			panel.toggle()
-		if e.physical_keycode == KEY_ESCAPE:
-			if panel.visible:
-				panel.toggle()
-			elif state == CALL:
-				hud.press_on(true)
-				return
-			elif state == PLAY:
-				_pause(true)
-			elif state == PAUSE:
-				_pause(false)
-		if state == CALL and e.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_E, KEY_F]:
+		elif hud.back.is_valid():
+			hud.go_back()
+		elif state == CALL:
+			hud.press_on(true)
+		elif state == PLAY:
+			_pause(true)
+		elif state == PAUSE:
+			_pause(false)
+	elif state == CALL:
+		# Whatever moves the call on, or starts the floor, goes no further than that.
+		if c in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, -MOUSE_BUTTON_LEFT] or what in ["use", "melee"]:
 			hud.press_on()
-			pressed.clear()
-		if e.physical_keycode == KEY_C and state == PLAY:
-			crouched = not crouched
-		if e.physical_keycode == KEY_R and state == DEAD:
+	elif state == DEAD:
+		if what == "reload":
 			_start_floor()
-	if e is InputEventMouseButton and e.pressed and state == CALL and e.button_index == MOUSE_BUTTON_LEFT:
-		hud.press_on()
-	if e is InputEventMouseButton and e.pressed and state == PLAY:
-		if e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			height = clampf(height * (0.90 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.11), 8.0, 24.0)
-			hero.hair.detail(clampf(1.6 / height, 0.05, 1.0))
-			return
-		pressed["m%d" % e.button_index] = true
+	elif state == PLAY:
+		match what:
+			"closer", "further":
+				height = clampf(height * (0.90 if what == "closer" else 1.11), 8.0, 24.0)
+				hero.hair.detail(clampf(1.6 / height, 0.05, 1.0))
+			"crouch": crouched = not crouched
+			"": pass
+			_: pressed[what] = true
 
 
 func _notification(what: int) -> void:
@@ -440,15 +495,13 @@ func _mouse_world() -> Vector2:
 
 
 func _input_state() -> Dictionary:
-	var k := func(c: Key) -> bool: return Input.is_physical_key_pressed(c)
-	var move := Vector2(int(k.call(KEY_D)) - int(k.call(KEY_A)), int(k.call(KEY_S)) - int(k.call(KEY_W)))
+	eased = eased or not Keys.held("fire")
 	var out := {
-		"move": move.normalized(), "aim": _mouse_world(),
-		"fire": pressed.has("m1"), "ads": Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT), "melee": pressed.has(KEY_F),
-		"sneak": k.call(KEY_SHIFT) or k.call(KEY_CTRL) or crouched, "roll": pressed.has(KEY_SPACE),
-		"use": pressed.has(KEY_E), "use_held": k.call(KEY_E), "reload": pressed.has(KEY_R), "coin": pressed.has(KEY_Q),
-		"fire_held": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), "toss": pressed.has(KEY_G) or pressed.has("m3"),
-		"swap": pressed.has(KEY_X) or pressed.has(KEY_TAB), "slot": 0 if pressed.has(KEY_1) else 1 if pressed.has(KEY_2) else -1,
+		"move": Keys.way().normalized(), "aim": _mouse_world(),
+		"fire": pressed.has("fire"), "fire_held": eased and Keys.held("fire"), "ads": Keys.held("ads"), "melee": pressed.has("melee"),
+		"sneak": Keys.held("sneak") or crouched, "roll": pressed.has("roll"),
+		"use": pressed.has("use"), "use_held": Keys.held("use"), "reload": pressed.has("reload"), "coin": pressed.has("coin"),
+		"toss": pressed.has("toss"), "swap": pressed.has("swap"), "slot": 0 if pressed.has("first") else 1 if pressed.has("second") else -1,
 	}
 	pressed.clear()
 	return out
@@ -466,7 +519,12 @@ func _process(real_dt: float) -> void:
 	reflex = maxf(0.0, reflex - real_dt)
 	if state != PLAY:
 		reflex = 0.0
-	slow = lerpf(slow, 0.24 if reflex > 0.0 else 0.28 if slow_t > 0.0 else 1.0, 1.0 - exp(-14.0 * real_dt))
+	# Being spotted slows them down and not you. The moment a hit lands slows everybody.
+	var ease_ := 1.0 - exp(-14.0 * real_dt)
+	slow = lerpf(slow, 0.24 if reflex > 0.0 else 0.28 if slow_t > 0.0 else 1.0, ease_)
+	own = lerpf(own, 0.28 if slow_t > 0.0 and reflex <= 0.0 else 1.0, ease_)
+	sim.hands = maxf(1.0, own / slow) if state == PLAY else 1.0
+	sim.body = sim.hands if sim.perk("cold") > 0 else 1.0
 	sound.hush = reflex > 0.0
 	sound.hear(sim.player.pos)
 	hud.overlay.reflex = reflex
@@ -485,7 +543,7 @@ func _process(real_dt: float) -> void:
 		if state == PLAY:
 			inp = pilot.call(sim) if pilot.is_valid() else _input_state()
 		# Fixed-size slices keep bullets and AI stable at any frame rate.
-		var n := maxi(1, ceili(dt * 90.0))
+		var n := maxi(1, ceili(dt * sim.hands * 90.0))
 		for i in n:
 			sim.update(dt / n, inp)
 			if i == 0 and n > 1:
@@ -515,6 +573,7 @@ func _process(real_dt: float) -> void:
 
 func _actors(dt: float) -> void:
 	var p := sim.player
+	var mine := dt * sim.pace()      # how much time has passed for you
 	var eye := p.eye()
 	vision.sync(eye)
 	halo.position = Vector3(p.pos.x, 2.6, p.pos.y + 0.5)
@@ -539,9 +598,10 @@ func _actors(dt: float) -> void:
 		hero.brace = _v3(p.cover)
 		hero.peek = _v3(p.peek)
 		hero.tuck = _crowded(eye, p.ang, p.crouch and p.ads < 0.3) if p.vault <= 0.0 else 0.0
-		hero.animate(dt, _moved(hero, p.pos, p.vel, dt), p.ang)
+		hero.quick = sim.hands / sim.pace()
+		hero.animate(mine, _moved(hero, p.pos, p.vel, mine), p.ang)
 		if p.kind() == "bat":
-			gore.swing(hero.muzzle(), dt, p.act == "swing")
+			gore.swing(hero.muzzle(), dt * sim.hands, p.act == "swing")
 	for g in sim.guards:
 		if not g.alive:
 			continue
@@ -974,7 +1034,12 @@ func _title_pose(dt: float) -> void:
 	# A draught through the lobby, so hair, tie and coat stir.
 	var gust := 0.5 + 0.5 * sin(title_t * 0.7) * sin(title_t * 0.43 + 1.0)
 	hero.wind = _v3(Vector2.from_angle(p.ang + 1.9)) * (1.2 + 3.4 * gust * gust)
-	hero.animate(dt, Vector2.ZERO, p.ang + 0.25 * sin(title_t * 0.3))
+	# Turned by hand, smoothly.
+	var by := (turn_to - turn) * (1.0 - exp(-16.0 * dt)) if state == TITLE else 0.0
+	turn = turn + by if state == TITLE else 0.0
+	if not hero.fresh:
+		hero.spin(by)
+	hero.animate(dt, Vector2.ZERO, p.ang + turn + 0.25 * sin(title_t * 0.3))
 	# Key light from one side, so half the face falls into shadow.
 	var f := Vector2.from_angle(p.ang)
 	halo.visible = false
@@ -1007,9 +1072,8 @@ func _camera(dt: float) -> void:
 		return
 	var p := sim.player
 	if panel.holds():
-		# Frozen for lighting work: WASD looks around the floor.
-		var k := func(c: Key) -> int: return int(Input.is_physical_key_pressed(c))
-		focus += Vector2(k.call(KEY_D) - k.call(KEY_A), k.call(KEY_S) - k.call(KEY_W)) * dt * height_now * 0.8
+		# Frozen for lighting work: the movement keys look around the floor.
+		focus += Keys.way() * dt * height_now * 0.8
 		height_now = lerpf(height_now, height, 1.0 - exp(-8.0 * dt))
 		cam.position = Vector3(focus.x, height_now, focus.y + height_now * 0.282)
 		return
@@ -1277,7 +1341,7 @@ func _events() -> void:
 				gore.shot(_pierced(e), _v3(e.dir), e.part)
 				_bleed_from(e)
 				_flinch_of(e.id, e.dir, 1.3)
-				_hint("reel", "They're reeling. Close in and press F to finish it.")
+				_hint("reel", "They're reeling. Close in and press %s to finish it." % Keys.label("melee"))
 			"drop":
 				for it in sim.items:
 					if it.id == e.id:
@@ -1291,7 +1355,7 @@ func _events() -> void:
 						_item_node(it, hero.hand(), -sim.player.ang)
 			"land":
 				sound.at("clatter", p, 2.0 if e.kind == "bat" else 0.0)
-				_hint("take", "E picks up a weapon. You can carry two: X switches, G throws.")
+				_hint("take", "%s picks up a weapon. You can carry two: %s switches, %s throws." % [Keys.label("use"), Keys.label("swap"), Keys.label("toss")])
 			"take":
 				sound.at("grab", p)
 				if not e.merged:
@@ -1354,6 +1418,7 @@ func _events() -> void:
 			"roll": sound.at("roll", p)
 			"vault": sound.at("roll", p, -2.0)
 			"drag": sound.at("swing", p, -5.0)
+			"combo": hud.combo_over(e.n, e.points)
 			"dead": _death(e, p)
 			"win":
 				state = CLEAR
@@ -1362,11 +1427,13 @@ func _events() -> void:
 				sound.muffled = true
 				if perks.get("vest", 0) > 0 and not sim.player.vest:
 					perks.erase("vest")
-				if floor_no > best:
-					best = floor_no
-					_save()
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 				hud.show_clear(floor_no, _choices())
+				earned += sim.score
+				if floor_no > best or earned > best_score:
+					best = maxi(best, floor_no)
+					best_score = maxi(best_score, earned)
+					_save()
 
 
 func _shot_fx(e: Dictionary, p: Vector2) -> void:
@@ -1437,7 +1504,8 @@ func _kill_fx(e: Dictionary, p: Vector2) -> void:
 	var shot: bool = e.how in ["head", "shot"]
 	var at := _pierced(e) if shot else _v3(e.at, WOUND[e.part][0])
 	_collapse(figures[e.id], g, e)
-	hud.felled()
+	if seen[e.id] < 0.16:
+		hud.overlay.pop(p, e.points)
 	sound.at("body", p)
 	if e.how == "melee":
 		return

@@ -11,6 +11,11 @@ signal title_pressed
 signal quit_pressed
 signal perk_chosen(key: String)
 signal volume_changed(bus: String, value: float)
+signal volume_let_go(bus: String)
+signal options_shown(on: bool)
+signal keys_changed
+signal full_pressed
+signal turned(by: float)
 signal mask_changed(which: int, by: int)
 signal syllable(who: String)
 signal call_ended
@@ -19,12 +24,8 @@ const IVORY := Color("f4efe4")
 const BRASS := Color("c8a35a")
 const BLOOD := Color("d4213d")
 
-const CONTROLS := [
-	["Move", [["WASD", "Move"], ["Shift / C", "Sneak, or toggle it"], ["Space", "Vault a desk, or dodge roll"], ["Into a wall", "Take cover. Aim to lean out"]]],
-	["Shoot", [["Left click", "Fire, or swing the bat"], ["Right click", "Aim. At the floor in front of them: legs"], ["R", "Reload"], ["X  1  2", "Switch weapon"], ["G", "Throw what you're holding"]]],
-	["Hand to hand", [["F, unseen", "Neck snap. Choke if you sneak up"], ["F face to face", "Strike. Three make a combo"], ["F while reeling", "Finisher: kick, throw or suplex"]]],
-	["Other", [["E", "Take a weapon, drag a body, copy files"], ["Q", "Toss a coin to lure guards"], ["Mouse wheel", "Camera height"], ["F1", "Lighting window"], ["Esc", "Pause"]]],
-]
+## The volumes on the options screen: bus -> what it is called.
+const VOLUMES := {"Master": "Master volume", "Music": "Music", "Fx": "Sound effects", "Voice": "Voices"}
 
 var sim: Sim
 var look: Look = LookNeon.new()
@@ -36,7 +37,8 @@ var play_ui := Control.new()
 var screen: Control
 var veil := ColorRect.new()
 var hurt_flash := 0.0
-var volumes := {"Music": 0.8, "Fx": 0.9}
+var volumes := {"Master": 1.0, "Music": 0.8, "Fx": 0.9, "Voice": 0.9}
+var full := false                # full screen, from main.gd
 var beat := 0.0                  # the music's pulse, from main.gd
 
 # What there is to show, read by the look. Values ending in _k fade between 0 and 1.
@@ -53,9 +55,15 @@ var card_k := 0.0
 var card_age := 9.0
 var swing := 0.0                 # switching weapons
 var kick := 0.0                  # firing
-var streak := 0                  # people put down in quick succession
+var streak := 0                  # people in the combo under way, or in the one that has just ended
 var streak_age := 9.0
 var streak_k := 0.0
+var streak_left := 0.0           # how much of the time to carry it on is left, 1 to 0
+var streak_points := 0
+var cashed := 0                  # what the combo that has just ended came to, 0 while one is under way
+var earned := 0                  # points from the floors below this one
+var score_shown := 0.0
+var score_kick := 0.0
 var hand_was := 0
 var mag_was := 0
 # Nothing sets these any more. They are here so that look_clean.gd, which the game no longer uses, still compiles.
@@ -82,6 +90,13 @@ var line_t := 0.0
 var line_n := 0                  # letters shown
 var line_blip := 0
 var caller := ""
+var standby := false             # the call is over and the doors wait for you
+var standby_t := 0.0
+# The options screen
+var back := Callable()           # where Esc goes from the page that is open
+var waiting := []                # the key being changed: [action, which of its two]
+var slots := {}                  # action -> {name, buttons}
+var l_full: Button
 
 
 func _init() -> void:
@@ -210,10 +225,14 @@ func attach(s: Sim, cam: Camera3D) -> void:
 	overlay.cam = cam
 	overlay.pings.clear()
 	overlay.says.clear()
+	overlay.pops.clear()
 	hand_was = s.player.hand
 	mag_was = s.player.mag
 	streak = 0
 	streak_age = 9.0
+	streak_k = 0.0
+	cashed = 0
+	score_shown = earned + s.score
 	toast_t = 0.0
 	toast_k = 0.0
 	radar.setup(s)
@@ -251,10 +270,13 @@ func toast(text: String, col := IVORY, hold := 1.7) -> void:
 	toast_t = hold + 0.12
 
 
-## Somebody went down.
-func felled() -> void:
-	streak = streak + 1 if streak_age < 3.2 else 1
-	streak_age = 0.0
+## A combo is over. One person on their own isn't much of a combo, so that only goes on the score.
+func combo_over(n: int, points: int) -> void:
+	score_kick = 1.0
+	if n >= 2:
+		streak = n
+		cashed = points
+		streak_age = 0.0
 
 
 func _process(dt: float) -> void:
@@ -269,6 +291,8 @@ func _process(dt: float) -> void:
 		for c in screen.get_children():
 			if c is Control:
 				c.queue_redraw()
+	if standby:
+		standby_t += dt
 	if not lines.is_empty():
 		_talk(dt)
 	if not sim or not play_ui.visible:
@@ -288,14 +312,25 @@ func _process(dt: float) -> void:
 		mag_was = p.mag
 	swing = move_toward(swing, 0.0, dt * 5.0)
 	kick = move_toward(kick, 0.0, dt * 9.0)
+	if sim.chain > 0:
+		if sim.chain != streak or cashed > 0:
+			streak_age = 0.0
+		if sim.chain >= 2 or streak_k <= 0.0:
+			streak = sim.chain
+			cashed = 0
+		streak_points = sim.chain_points
+		streak_left = clampf(sim.chain_t / Sim.COMBO_TIME, 0.0, 1.0)
 	streak_age += dt
-	streak_k = ease_.call(streak_k, streak_age < 1.9, 20.0, 3.0)
+	streak_k = ease_.call(streak_k, sim.chain >= 2 or cashed > 0 and streak_age < 1.8, 20.0, 3.0)
+	var total := float(earned + sim.score)
+	score_shown = move_toward(score_shown, total, maxf(absf(total - score_shown) * 7.0, 60.0) * dt)
+	score_kick = move_toward(score_kick, 0.0, dt * 4.0)
 	board.queue_redraw()
 
 
 # ------------------------------------------------------------ the lift phone
 
-## Plays a call: letters appear one by one, and any key or click moves on.
+## Plays a call: letters appear one by one. Nothing moves on until you say so, and nor do the doors at the end.
 func show_call(what: Array, name_: String) -> void:
 	clear_screen()
 	play_ui.visible = false
@@ -309,7 +344,11 @@ func show_call(what: Array, name_: String) -> void:
 	c.draw.connect(func() -> void:
 		if line_at < lines.size():
 			look.call_box(c, lines[line_at][0], lines[line_at][1], line_n, clause, caller)
-			Look.put(c, look.body, Vector2(c.size.x - 40, 40), "Space: next    Esc: skip", 17, Color(1, 1, 1, 0.62), 1.0, 5))
+			if line_n >= (lines[line_at][1] as String).length():
+				look.prompt(c, Vector2(c.size.x - 160, c.size.y - 262 - 3.0 * sin(look.time * 5.0)), "Space", "Continue")
+			Look.put(c, look.body, Vector2(c.size.x - 40, 40), "Esc: skip the call", 17, Color(1, 1, 1, 0.62), 1.0, 5)
+		elif standby:
+			look.start_box(c, floor_no, card_sub, "Space", standby_t))
 	screen.add_child(c)
 	lines = what
 	caller = name_
@@ -332,13 +371,16 @@ func _talk(dt: float) -> void:
 		line_blip = line_n / 6
 		if s[line_n] != " ":
 			syllable.emit(lines[line_at][0])
-	# It carries on by itself, given time to read.
-	if full and line_t > s.length() / 42.0 + 1.3 + s.length() * 0.022:
-		press_on()
 
 
-## Finish the line, then go to the next, then hang up.
+## Finish the line, then go to the next, then wait to be told to start. Skipping goes straight to the waiting.
 func press_on(skip := false) -> void:
+	if standby:
+		# Not on the same burst of presses that got through the call.
+		if not skip and standby_t > 0.35:
+			standby = false
+			call_ended.emit()
+		return
 	if lines.is_empty():
 		return
 	if not skip and line_n < (lines[line_at][1] as String).length():
@@ -349,7 +391,8 @@ func press_on(skip := false) -> void:
 	line_at += 1
 	if skip or line_at >= lines.size():
 		lines = []
-		call_ended.emit()
+		standby = true
+		standby_t = 0.0
 	else:
 		_next_line()
 
@@ -361,6 +404,10 @@ func clear_screen() -> void:
 	bench_key = ""
 	faces.clear()
 	lines = []
+	standby = false
+	back = Callable()
+	waiting = []
+	slots.clear()
 	if screen:
 		screen.queue_free()
 		screen = null
@@ -395,13 +442,28 @@ func _heading(parent: Node, s: String, sz: int, col: Color) -> Label:
 	return _label(parent, look.heading(s), int(sz * look.head_size), col, look.head)
 
 
+## What there is to do and how, with the keys as they are now.
+static func _moves() -> Array:
+	var hit := Keys.label("melee")
+	var wasd := Keys.labels(["up", "left", "down", "right"], "")
+	var wheel: bool = Keys.binds.closer[0] == -MOUSE_BUTTON_WHEEL_UP and Keys.binds.further[0] == -MOUSE_BUTTON_WHEEL_DOWN
+	return [
+		["Move", [[wasd if wasd.length() == 4 else Keys.labels(["up", "left", "down", "right"], " "), "Move"], [Keys.labels(["sneak", "crouch"], " / "), "Sneak, or toggle it"], [Keys.label("roll"), "Vault a desk, or dodge roll"], ["Into a wall", "Take cover. Aim to lean out"]]],
+		["Shoot", [[Keys.label("fire"), "Fire, or swing the bat"], [Keys.label("ads"), "Aim. At the floor in front of them: legs"], [Keys.label("reload"), "Reload"], [Keys.labels(["swap", "first", "second"]), "Switch weapon"], [Keys.label("toss"), "Throw what you're holding"]]],
+		["Hand to hand", [["%s, unseen" % hit, "Neck snap. Choke if you sneak up"], ["%s face to face" % hit, "Strike. Three make a combo"], ["%s while reeling" % hit, "Finisher: kick, throw or suplex"]]],
+		["Other", [[Keys.label("use"), "Take a weapon, drag a body, copy files"], [Keys.label("coin"), "Toss a coin to lure guards"], ["Mouse wheel" if wheel else Keys.labels(["closer", "further"], " / "), "Camera height"], ["F1", "Lighting window"], ["F11", "Full screen"], ["Esc", "Pause"]]],
+		["Score", [["Combos", "Put the next one down before the bar runs out"], ["", "The points add up, times how many went down"]]],
+		["Slow motion", [["When spotted", "They slow down. Your hands don't"], ["Cold Blood", "Neither does the rest of you, for twice as long"]]],
+	]
+
+
 func _controls(parent: Node, columns := 2) -> void:
 	var g := GridContainer.new()
 	g.columns = columns
 	g.add_theme_constant_override("h_separation", 46)
 	g.add_theme_constant_override("v_separation", 18)
 	parent.add_child(g)
-	for group: Array in CONTROLS:
+	for group: Array in _moves():
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 3)
 		v.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -410,14 +472,16 @@ func _controls(parent: Node, columns := 2) -> void:
 		for c: Array in group[1]:
 			var h := HBoxContainer.new()
 			v.add_child(h)
-			_label(h, c[0], 17, look.accent, look.bold).custom_minimum_size.x = 142
+			_label(h, c[0], Look.fit(look.bold, c[0], 17, 136), look.accent, look.bold).custom_minimum_size.x = 142
 			_label(h, c[1], 17, look.text)
 
 
-func show_title(best: int, partner: int) -> void:
+func show_title(best: int, partner: int, top := 0) -> void:
 	play_ui.visible = false
 	picked = partner
 	var v := _new_screen(look.share)
+	_turntable()
+	var again := func() -> void: show_title(best, picked, top)
 	_heading(v, "Silent Partner", 100, look.text)
 	_label(v, "Every floor is different. Every contract ends the same way.", 21, look.accent)
 	_gap(v, 8)
@@ -456,10 +520,36 @@ func show_title(best: int, partner: int) -> void:
 	name_partner(partner)
 	_gap(v, 10)
 	_button(v, "Take the contract", func() -> void: start_pressed.emit(), true).grab_focus()
-	_button(v, "Controls", func() -> void: show_controls(func() -> void: show_title(best, picked)))
+	_button(v, "Options", func() -> void: show_options(again))
+	_button(v, "How to play", func() -> void: show_controls(again))
 	_button(v, "Quit", func() -> void: quit_pressed.emit())
 	if best > 0:
-		_label(v, "Best run: floor %d" % best, 16, look.dim)
+		_label(v, "Best floor: %d%s" % [best, "    Best score: %s" % Look.commas(top) if top > 0 else ""], 16, look.dim)
+
+
+## The empty side of the title screen, where dragging turns whoever is standing there.
+func _turntable() -> void:
+	var t := Control.new()
+	t.set_anchors_preset(Control.PRESET_FULL_RECT)
+	t.anchor_left = look.share
+	t.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	screen.add_child(t)
+	screen.move_child(t, 1)          # over the backdrop, under the menu
+	var hand := {"on": false, "speed": 0.0, "at": 0}
+	t.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+			# Let go while still moving and they carry on round for a moment.
+			if not e.pressed and hand.on and Time.get_ticks_msec() - hand.at < 60:
+				turned.emit(hand.speed * 0.14)
+			hand.on = e.pressed
+		elif e is InputEventMouseMotion and hand.on:
+			turned.emit(-e.relative.x * 0.009)
+			hand.speed = clampf(-e.velocity.x * 0.009, -14.0, 14.0)
+			hand.at = Time.get_ticks_msec())
+	var l := _label(t, "Drag to turn", 17, look.dim)
+	l.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	l.offset_left = -140
+	l.offset_top = -44
 
 
 func _face(parent: Node, i: int) -> Button:
@@ -500,13 +590,158 @@ func name_mask() -> void:
 	l_hide.text = look.heading(Wardrobe.hide_now()[0])
 
 
-func show_controls(back: Callable) -> void:
+func show_controls(to: Callable) -> void:
 	var v := _new_screen(1.0)
-	_heading(v, "Controls", 72, look.text)
-	_gap(v, 12)
+	back = to
+	_heading(v, "How to play", 72, look.text)
+	_gap(v, 4)
 	_controls(v)
-	_gap(v, 18)
-	_button(v, "Back", back, true).grab_focus()
+	_gap(v, 8)
+	_button(v, "Back", go_back, true).grab_focus()
+
+
+func go_back() -> void:
+	var to := back
+	options_shown.emit(false)
+	to.call()
+
+
+## Volumes, full screen, and every key. `to` is the screen to go back to.
+func show_options(to: Callable) -> void:
+	var v := _new_screen(1.0)
+	back = to
+	options_shown.emit(true)
+	_heading(v, "Options", 72, look.text)
+	_gap(v, 4)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 64)
+	v.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 6)
+	cols.add_child(left)
+	_label(left, look.heading("Sound"), 21, look.danger, look.bold)
+	for bus: String in VOLUMES:
+		_volume(left, bus)
+	_gap(left, 16)
+	_label(left, look.heading("Screen"), 21, look.danger, look.bold)
+	l_full = _button(left, "", func() -> void: full_pressed.emit())
+	name_full()
+	_label(left, "F11 does the same at any time", 16, look.dim)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 6)
+	cols.add_child(right)
+	_label(right, look.heading("Keys"), 21, look.danger, look.bold)
+	_label(right, "Click one, then press the key or mouse button you want. Backspace leaves it empty, Esc changes nothing.", 16, look.dim)
+	_gap(right, 2)
+	var g := HBoxContainer.new()
+	g.add_theme_constant_override("separation", 40)
+	right.add_child(g)
+	var half := ceili(Keys.ACTIONS.size() * 0.5)
+	for i in 2:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 5)
+		g.add_child(col)
+		for a: String in Keys.ACTIONS.keys().slice(i * half, (i + 1) * half):
+			_key_row(col, a)
+	name_keys()
+	_gap(v, 10)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 26)
+	v.add_child(h)
+	_button(h, "Back", go_back, true).grab_focus()
+	_button(h, "Reset keys", func() -> void:
+		Keys.binds = Keys.fresh()
+		waiting = []
+		name_keys()
+		keys_changed.emit(), false, 260.0)
+
+
+## One volume: its name, how loud, and a bar to drag.
+func _volume(parent: Node, bus: String) -> void:
+	var h := HBoxContainer.new()
+	parent.add_child(h)
+	_label(h, VOLUMES[bus], 18, look.text).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var shown := _label(h, "%d%%" % roundi(volumes[bus] * 100.0), 18, look.accent, look.bold)
+	var s := HSlider.new()
+	s.name = bus
+	s.custom_minimum_size = Vector2(330, 26)
+	s.max_value = 1.0
+	s.step = 0.05
+	s.value = volumes[bus]
+	# Its own look is taken away, and the interface paints one over it.
+	for st: String in ["slider", "grabber_area", "grabber_area_highlight"]:
+		s.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	var none := ImageTexture.create_from_image(Image.create_empty(1, 1, false, Image.FORMAT_RGBA8))
+	for ic: String in ["grabber", "grabber_highlight", "grabber_disabled"]:
+		s.add_theme_icon_override(ic, none)
+	s.draw.connect(func() -> void: look.slider(s, s.value, 1 if s.has_focus() or Rect2(Vector2.ZERO, s.size).has_point(s.get_local_mouse_position()) else 0))
+	get_tree().process_frame.connect(s.queue_redraw)
+	s.value_changed.connect(func(x: float) -> void:
+		volumes[bus] = x
+		shown.text = "%d%%" % roundi(x * 100.0)
+		volume_changed.emit(bus, x))
+	s.drag_ended.connect(func(_new: bool) -> void: volume_let_go.emit(bus))
+	parent.add_child(s)
+
+
+## What an action is called and the two keys that do it.
+func _key_row(parent: Node, a: String) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	parent.add_child(h)
+	var l := _label(h, Keys.ACTIONS[a][0], 17, look.text)
+	l.custom_minimum_size.x = 168
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var two: Array[Button] = []
+	for i in 2:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(116, 34)
+		b.add_theme_font_override("font", look.bold)
+		b.clip_text = true
+		b.pressed.connect(func() -> void:
+			waiting = [a, i]
+			name_keys())
+		h.add_child(b)
+		_paint(b, false, 4.0, func(c: Control, st: int) -> void: look.slot(c, st, waiting == [a, i]))
+		two.append(b)
+	slots[a] = {"name": l, "buttons": two}
+
+
+## Writes the keys on their buttons. An action left with none stands out.
+func name_keys() -> void:
+	for a: String in slots:
+		var none: bool = Keys.binds[a] == [0, 0]
+		slots[a].name.add_theme_color_override("font_color", look.danger if none else look.text)
+		for i in 2:
+			var s := look.heading("Press a key" if waiting == [a, i] else Keys.title(Keys.binds[a][i]))
+			slots[a].buttons[i].text = s
+			slots[a].buttons[i].add_theme_font_size_override("font_size", Look.fit(look.bold, s, 17, 104))
+
+
+func name_full() -> void:
+	if is_instance_valid(l_full):
+		l_full.text = look.heading("Full screen: %s" % ("on" if full else "off"))
+
+
+## While a key is being changed, the next press is the new one and does nothing else.
+func _input(e: InputEvent) -> void:
+	if waiting.is_empty() or not (e is InputEventKey or e is InputEventMouseButton) or not e.is_pressed() or e.is_echo():
+		return
+	var c := Keys.code(e)
+	if e is InputEventMouseButton and not (slots[waiting[0]].buttons[waiting[1]] as Button).get_global_rect().has_point(e.position):
+		if e.button_index == MOUSE_BUTTON_LEFT:
+			# Clicking somewhere else means they changed their mind.
+			waiting = []
+			name_keys()
+			return
+	get_viewport().set_input_as_handled()
+	if c in Keys.FIXED and c != KEY_ESCAPE:
+		return
+	if c != KEY_ESCAPE:
+		Keys.bind(waiting[0], waiting[1], 0 if c in [KEY_BACKSPACE, KEY_DELETE] else c)
+		keys_changed.emit()
+	waiting = []
+	name_keys()
 
 
 func show_pause() -> void:
@@ -514,33 +749,21 @@ func show_pause() -> void:
 	_heading(v, "On hold", 84, look.text)
 	_gap(v, 8)
 	_button(v, "Resume", func() -> void: resume_pressed.emit(), true).grab_focus()
-	_button(v, "Controls", func() -> void: show_controls(show_pause))
+	_button(v, "Options", func() -> void: show_options(show_pause))
+	_button(v, "How to play", func() -> void: show_controls(show_pause))
 	_button(v, "Lighting  (F1)", func() -> void: lighting_pressed.emit())
 	_button(v, "Restart floor", func() -> void: retry_pressed.emit())
 	_button(v, "Abandon contract", func() -> void: title_pressed.emit())
-	_gap(v, 12)
-	for bus: String in ["Music", "Fx"]:
-		var h := HBoxContainer.new()
-		v.add_child(h)
-		var l := _label(h, "Music" if bus == "Music" else "Effects", 20, look.text)
-		l.custom_minimum_size.x = 110
-		var s := HSlider.new()
-		s.custom_minimum_size = Vector2(300, 30)
-		s.max_value = 1.0
-		s.step = 0.05
-		s.value = volumes[bus]
-		s.value_changed.connect(func(x: float) -> void:
-			volumes[bus] = x
-			volume_changed.emit(bus, x))
-		h.add_child(s)
 
 
 func show_dead(n: int) -> void:
 	var v := _new_screen(look.share)
 	_heading(v, "Contract\nterminated", 92, look.danger)
 	_label(v, "Floor %d. You put down %d of them first." % [n, sim.stats.kills] if sim.stats.kills > 0 else "Floor %d. They didn't even have to stand up." % n, 21, look.text)
+	if sim.score + sim.chain_points > 0:
+		_label(v, "You had made %s points up here. Clear the floor to keep them." % Look.commas(sim.score + sim.chain_points * sim.chain), 18, look.accent)
 	_gap(v, 18)
-	_button(v, "Try this floor again  (R)", func() -> void: retry_pressed.emit(), true, 380.0).grab_focus()
+	_button(v, "Try this floor again  (%s)" % Keys.label("reload"), func() -> void: retry_pressed.emit(), true, 380.0).grab_focus()
 	_button(v, "Back to title", func() -> void: title_pressed.emit())
 
 
@@ -571,7 +794,20 @@ func show_clear(n: int, choices: Array) -> void:
 	_label(head, "FLOOR %d CLOSED" % n, 22, look.accent, look.bold)
 	_heading(head, r[0], 76, look.text)
 	_label(head, r[1], 18, look.dim)
-	_gap(head, 14)
+	_gap(head, 6)
+	var won := HBoxContainer.new()
+	won.add_theme_constant_override("separation", 34)
+	head.add_child(won)
+	var made := [["+%s" % Look.commas(sim.score), "Score, floor %d" % n, look.accent], [Look.commas(earned + sim.score), "Score so far", look.text]]
+	if s.best >= 2:
+		made.append(["%s x%d" % [look.heading(LookNeon.streak_name(s.best).capitalize()), s.best], "Best combo", look.accent2])
+	for q: Array in made:
+		var c := VBoxContainer.new()
+		c.add_theme_constant_override("separation", -2)
+		won.add_child(c)
+		_label(c, q[0], 40, q[2], look.bold)
+		_label(c, q[1], 15, look.dim)
+	_gap(head, 4)
 	var acc := 0 if s.shots == 0 else int(100.0 * s.hits / s.shots)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 34)

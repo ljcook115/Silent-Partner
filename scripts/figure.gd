@@ -107,6 +107,7 @@ var gun_at := Transform3D.IDENTITY
 var facing := 0.0
 var phase := 0.0
 var time := 0.0
+var quick := 1.0                         # how much faster the arms and the aim move than the rest, in slow motion
 var hip_yaw := 0.0
 var last_vel := Vector3.ZERO
 var feet: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
@@ -654,10 +655,10 @@ func animate(dt: float, vel2: Vector2, face: float) -> void:
 		facing = face
 		hip_yaw = face
 		last_vel = vel
-	facing = lerp_angle(facing, face, 1.0 - exp(-26.0 * dt))
+	facing = lerp_angle(facing, face, 1.0 - exp(-26.0 * dt * quick))
 	low = lerpf(low, 1.0 if crouch or cower else 0.0, 1.0 - exp(-11.0 * dt))
-	ready_amt = lerpf(ready_amt, want_ready, 1.0 - exp(-10.0 * dt))
-	ads = lerpf(ads, want_ads, 1.0 - exp(-13.0 * dt))
+	ready_amt = lerpf(ready_amt, want_ready, 1.0 - exp(-10.0 * dt * quick))
+	ads = lerpf(ads, want_ads, 1.0 - exp(-13.0 * dt * quick))
 	brace_now = brace_now.lerp(brace, 1.0 - exp(-10.0 * dt))
 	tuck_now = lerpf(tuck_now, tuck, 1.0 - exp(-16.0 * dt))
 	reel = move_toward(reel, reel_want, dt * (7.0 if reel_want > reel else 3.2))
@@ -793,6 +794,16 @@ func animate(dt: float, vel2: Vector2, face: float) -> void:
 		gun.transform = gun_at
 
 
+## Turns them on the spot as if they stood on a turntable, feet and all.
+func spin(by: float) -> void:
+	facing += by
+	hip_yaw += by
+	for i in 2:
+		foot_yaw[i] += by
+		feet[i] = global_position + (feet[i] - global_position).rotated(UP, -by)
+		lift_from[i] = global_position + (lift_from[i] - global_position).rotated(UP, -by)
+
+
 func _flat(f: Vector3, up: Vector3) -> Vector3:
 	return (f - up * f.dot(up)).normalized()
 
@@ -801,7 +812,7 @@ func _arms(dt: float, fwd: Vector3, right: Vector3, speed: float) -> void:
 	var up := rot[CHEST].y
 	var chest := (pos[R_ARM] + pos[L_ARM]) * 0.5 - up * 0.185
 	var swing := sin(phase * TAU + PI * 0.5) * clampf(speed / 3.2, 0.0, 1.0)
-	var kv := kick.go(Vector3.ZERO, dt)
+	var kv := kick.go(Vector3.ZERO, dt * quick)
 	# Weapon position: tucked and low when relaxed, out in front when ready, up to the eye when aiming.
 	var up_pt: Vector3 = chest + fwd * (hold.reach + ads * 0.07) + UP * (hold.up + ads * (0.17 if not long_gun else 0.12)) + right * hold.side * (1.0 - ads * 0.5)
 	var rest_pt := chest + fwd * 0.29 - UP * (0.22 if not long_gun else 0.15) + right * 0.03
@@ -810,7 +821,7 @@ func _arms(dt: float, fwd: Vector3, right: Vector3, speed: float) -> void:
 	want += UP * absf(cos(phase * TAU)) * 0.012 * minf(speed, 3.0) + right * sin(phase * TAU) * 0.006 * speed * (1.0 - ads)
 	if fresh:
 		gun_lag.x = want
-	var grip := gun_lag.go(want, dt) - fwd * kv.x + UP * kv.y * 0.35 + rot[CHEST] * gun_nudge
+	var grip := gun_lag.go(want, dt * quick) - fwd * kv.x + UP * kv.y * 0.35 + rot[CHEST] * gun_nudge
 	var aim := (fwd + right * (1.0 - ready_amt) * -0.55 - UP * (1.0 - ready_amt) * (0.75 if not long_gun else 0.6) + UP * kv.y * 2.2).normalized()
 	aim = aim.lerp((UP + fwd * 0.18).normalized(), tuck_now * 0.92).normalized()
 	if reload > 0.0:
